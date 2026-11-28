@@ -1,7 +1,8 @@
 import { PrismaClient, UserRole, TransactionType } from '@prisma/client';
-import bcrypt from 'bcrypt';
+import { PasswordHasher } from '@nestjs/authentication';
 
 const prisma = new PrismaClient();
+const passwordHasher = new PasswordHasher();
 
 type SeedUser = {
   email: string;
@@ -38,7 +39,7 @@ const SEED_USERS: SeedUser[] = [
 ];
 
 async function upsertUser(user: SeedUser) {
-  const passwordHash = await bcrypt.hash(user.password, 10);
+  const passwordHash = await passwordHasher.hash(user.password);
   return prisma.user.upsert({
     where: { email: user.email },
     create: {

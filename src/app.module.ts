@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './common/db/prisma.module.js';
@@ -14,6 +16,9 @@ import {
   redisConfig,
 } from './config/index.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+// Ensure AuthenticationTypes augmentation is loaded.
+import './common/types/auth.types.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -30,10 +35,13 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'tops-task',
     }),
+    AuthenticationModule.forRoot({}),
+    AuthorizationModule.forRoot(),
     PrismaModule,
     RedisModule,
     RabbitmqModule,
     HealthModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

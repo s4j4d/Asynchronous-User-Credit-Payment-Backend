@@ -1,5 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import {
   HealthCheck,
   HealthCheckResult,
@@ -11,6 +13,8 @@ import { RedisHealthIndicator } from './redis.health.js';
 import { RabbitmqHealthIndicator } from './rabbitmq.health.js';
 
 @ApiTags('health')
+@Public()
+@Can.Anyone()
 @Controller('health')
 export class HealthController {
   constructor(

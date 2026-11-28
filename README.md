@@ -8,15 +8,16 @@ MVP backend for managing user credit balances and processing payment requests as
 - **PostgreSQL** + **Prisma** (source of truth)
 - **RabbitMQ** (async work delivery, at-least-once)
 - **Redis** (optimization: cache/rate-limit/idempotency fast-path; not correctness authority)
-- **JWT** auth/RBAC (planned in Task 3)
+- **JWT** auth/RBAC (`@nestjs/authentication` + `@nestjs/authorization` + `@nestjs/jwt`)
 - **Docker Compose** for local infra
 
 ## Project Status
 
 - **Task 1 — Bootstrap & infrastructure**: complete.
 - **Task 2 — Prisma domain schema, constraints, migrations, seed**: complete (code/migration/seed); live DB migration apply not verified in this session because Docker Desktop engine was unavailable.
+- **Task 3 — Auth & RBAC**: complete (register/login/me, JWT bearer auth, admin/user policies, unit+e2e coverage).
 
-Planned next: auth/RBAC (Task 3), users/credits (Task 4), payment submission + idempotency + outbox row (Task 5), outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
+Planned next: users/credits (Task 4), payment submission + idempotency + outbox row (Task 5), outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
 
 ## Quick Start
 
@@ -32,7 +33,7 @@ Planned next: auth/RBAC (Task 3), users/credits (Task 4), payment submission + i
 cp .env.example .env
 ```
 
-Review `.env` values. Defaults match `docker-compose.yml`.
+Review `.env` values. Defaults match `docker-compose.yml`. Set a strong `JWT_SECRET` (>= 16 chars) for non-local environments.
 
 ### 3. Start infrastructure
 
@@ -56,8 +57,6 @@ npm install
 
 ```bash
 npm run prisma:generate
-npm run prisma:migrate -- --name init_domain   # first time only, or use deploy
-# for existing migration history:
 npx prisma migrate deploy
 npm run prisma:seed
 ```
@@ -88,6 +87,31 @@ npm run build && npm run start:worker
 
 The worker currently boots as a skeleton process (no queue consumers yet; added in Task 6+).
 
+## Auth (Task 3)
+
+Endpoints:
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | Register a new USER account; returns JWT access token + user |
+| `POST` | `/api/auth/login` | Public | Login with email/password; returns JWT access token + user |
+| `GET` | `/api/auth/me` | Bearer JWT | Current authenticated user profile |
+
+Behavior:
+- Passwords hashed with `@nestjs/authentication` `PasswordHasher` (scrypt). Login verifies against stored hash; unknown emails still go through `verify(password, undefined)` to avoid timing-based account enumeration.
+- JWT access tokens signed via `@nestjs/jwt` with `JWT_SECRET` / `JWT_EXPIRES_IN`. Bearer auth is implemented as a custom `AuthenticationProvider` (`JwtAccessProvider`) that verifies JWT and loads the current user from DB on every request (deleted users / role changes take effect immediately).
+- Global auth guard is enabled by `AuthenticationModule.forRoot({})`; routes must be explicitly `@Public()` or have an authorization policy. `AuthorizationModule` denies routes with no check; public routes use `@Public()` + `@Can.Anyone()`, authenticated routes use `@Can(...)`.
+- RBAC primitives: `AdminPolicy.administer` (ADMIN role), `AuthenticatedUserPolicy.access` (any authenticated user). Policies are registered in `AuthModule` and exported for feature modules.
+
+Seed users (after `npm run prisma:seed`):
+
+| Email | Role | Password |
+|---|---|---|
+| `admin@tops.local` | ADMIN | `Admin123!` |
+| `alice@tops.local` | USER | `Password123!` |
+| `bob@tops.local` | USER | `Password123!` |
+| `charlie@tops.local` | USER | `Password123!` |
+
 ## Scripts
 
 | Command | Description |
@@ -99,7 +123,7 @@ The worker currently boots as a skeleton process (no queue consumers yet; added 
 | `npm run build` | Build to `dist/` |
 | `npm run lint` | Oxlint (type-aware) |
 | `npm test` | Unit tests (Vitest) |
-| `npm run test:e2e` | E2E smoke tests (Vitest) |
+| `npm run test:e2e` | E2E tests (Vitest) |
 | `npm run prisma:generate` | Generate Prisma client |
 | `npm run prisma:migrate` | Run dev migrations |
 | `npm run prisma:deploy` | Deploy migrations |
@@ -113,7 +137,7 @@ See `.env.example` for the full list. Key groups:
 - **Postgres**: `DATABASE_URL`, `POSTGRES_*`
 - **Redis**: `REDIS_URL`, `REDIS_*`
 - **RabbitMQ**: `RABBITMQ_URL`, `RABBITMQ_*`, `RABBITMQ_PREFETCH`
-- **JWT**: `JWT_SECRET`, `JWT_EXPIRES_IN` (used by Task 3+)
+- **JWT**: `JWT_SECRET`, `JWT_EXPIRES_IN`
 - **Processing/retry**: `PAYMENT_MAX_ATTEMPTS`, backoff, timeout, outbox settings
 - **Failure simulation**: `FAILURE_FAIL_TOKEN`, `FAILURE_FLAKY_TOKEN`, random failure knobs
 - **Reports/rate limits**: cache TTL, throttle limits
@@ -132,21 +156,14 @@ Raw SQL CHECK constraints are in the initial migration because Prisma cannot dec
 
 ## Seed Data
 
-`npm run prisma:seed` creates deterministic dev users (idempotent upsert by email):
-
-| Email | Role | Balance (minor units) | Password |
-|---|---|---:|---|
-| `admin@tops.local` | ADMIN | 0 | `Admin123!` |
-| `alice@tops.local` | USER | 100000 | `Password123!` |
-| `bob@tops.local` | USER | 50000 | `Password123!` |
-| `charlie@tops.local` | USER | 0 | `Password123!` |
-
-Seed also records initial CREDIT ledger rows for seeded non-zero balances (skips existing seed reference). Re-seeding does **not** overwrite existing user balances.
+`npm run prisma:seed` creates deterministic dev users (idempotent upsert by email). Seed also records initial CREDIT ledger rows for seeded non-zero balances (skips existing seed reference). Re-seeding does **not** overwrite existing user balances. Passwords are hashed with `PasswordHasher` (scrypt), matching the auth flow.
 
 ## Health Checks
 
 - `GET /health/live` — liveness only; returns `{ status: "ok", timestamp }`.
 - `GET /health/ready` — readiness; checks PostgreSQL (`SELECT 1`), Redis (`PING`), RabbitMQ (channel open). Returns 503 with per-dependency details when any dependency is down.
+
+Both endpoints are public (`@Public() @Can.Anyone()`).
 
 ## Docker Compose
 
@@ -158,17 +175,15 @@ docker compose down       # stop
 docker compose down -v    # stop + remove volumes
 ```
 
-## Task 2 Acceptance Checklist
+## Task 3 Acceptance Checklist
 
-- [x] Prisma schema models users, payment_requests, transactions, payment_events, outbox_messages
-- [x] Enums/statuses/failure types/transaction types/outbox statuses defined
-- [x] Money stored as integer minor units (`BIGINT`)
-- [x] Unique idempotency key on payment requests
-- [x] Unique `(payment_request_id, type)` on transactions
-- [x] Raw SQL CHECK constraints for non-negative balance, positive amounts, non-negative attempts/balance_after
-- [x] Indexes for payment status/created_at, user history, transaction reporting, outbox polling
-- [x] Initial migration SQL committed
-- [x] Deterministic seed script + `prisma.seed` config
-- [x] Prisma client generated
-- [x] Lint/build/unit tests pass
-- [ ] Live `prisma migrate deploy`/seed verified against running Postgres (Docker Desktop engine unavailable this session)
+- [x] `@nestjs/authentication` + `@nestjs/authorization` integrated; global auth guard enabled
+- [x] `POST /api/auth/register` creates USER, hashes password (scrypt), returns JWT
+- [x] `POST /api/auth/login` verifies credentials with timing-safe `PasswordHasher.verify`, returns JWT
+- [x] `GET /api/auth/me` returns current authenticated user (bearer token)
+- [x] JWT bearer provider loads current user from DB on every request
+- [x] RBAC policies: `AdminPolicy` (ADMIN) and `AuthenticatedUserPolicy` (any authenticated user)
+- [x] Public routes explicitly marked (`@Public() @Can.Anyone()`)
+- [x] Validation on auth DTOs; duplicate email returns 409; invalid credentials return 401
+- [x] Unit tests for auth service/provider; e2e smoke covers register/login/me/401
+- [x] `npm run lint`, `npm run build`, `npm test`, `npm run test:e2e` pass

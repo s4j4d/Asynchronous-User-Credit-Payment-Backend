@@ -1,5 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { AppService } from './app.service.js';
 
 @ApiTags('root')
@@ -7,6 +9,8 @@ import { AppService } from './app.service.js';
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
+  @Public()
+  @Can.Anyone()
   @Get()
   @ApiOperation({ summary: 'API root' })
   @ApiOkResponse({ description: 'Service metadata' })
