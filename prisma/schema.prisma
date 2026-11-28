@@ -7,10 +7,160 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Placeholder - full domain schema implemented in Task 2.
-model BootstrapPing {
-  id        String   @id @default(uuid()) @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+enum UserRole {
+  USER
+  ADMIN
+}
 
-  @@map("bootstrap_ping")
+enum PaymentRequestStatus {
+  PENDING
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentFailureType {
+  BUSINESS
+  TECHNICAL
+}
+
+enum TransactionType {
+  DEBIT
+  CREDIT
+}
+
+enum PaymentEventType {
+  CREATED
+  QUEUED
+  PROCESSING_STARTED
+  SUCCEEDED
+  FAILED
+  RETRY_TRIGGERED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique @db.VarChar(320)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  role         UserRole @default(USER)
+  /// Balance in minor units (single currency). Non-negative enforced by DB CHECK.
+  balance      BigInt   @default(0)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  paymentRequests PaymentRequest[]
+  transactions    Transaction[]
+  paymentEvents   PaymentEvent[]
+
+  @@index([role], map: "users_role_idx")
+  @@index([createdAt], map: "users_created_at_idx")
+  @@map("users")
+}
+
+model PaymentRequest {
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @map("user_id") @db.Uuid
+  /// Amount in minor units. Positive enforced by DB CHECK.
+  amount         BigInt
+  reference      String               @db.VarChar(255)
+  description    String?              @db.Text
+  idempotencyKey String               @unique @map("idempotency_key") @db.VarChar(255)
+  status         PaymentRequestStatus @default(PENDING)
+  attempts       Int                  @default(0)
+  failureType    PaymentFailureType?  @map("failure_type")
+  failureReason  String?              @map("failure_reason") @db.VarChar(255)
+  nextRetryAt    DateTime?            @map("next_retry_at") @db.Timestamptz(3)
+  processingStartedAt DateTime?       @map("processing_started_at") @db.Timestamptz(3)
+  completedAt    DateTime?            @map("completed_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+  events       PaymentEvent[]
+  outboxMessages OutboxMessage[]
+
+  @@index([userId, createdAt(sort: Desc)], map: "payment_requests_user_id_created_at_idx")
+  @@index([status, createdAt], map: "payment_requests_status_created_at_idx")
+  @@index([status, nextRetryAt], map: "payment_requests_status_next_retry_at_idx")
+  @@index([status, processingStartedAt], map: "payment_requests_status_processing_started_at_idx")
+  @@index([createdAt], map: "payment_requests_created_at_idx")
+  @@map("payment_requests")
+}
+
+model Transaction {
+  id               String          @id @default(uuid()) @db.Uuid
+  userId           String          @map("user_id") @db.Uuid
+  paymentRequestId String?         @map("payment_request_id") @db.Uuid
+  type             TransactionType
+  /// Amount in minor units. Positive enforced by DB CHECK.
+  amount           BigInt
+  /// User balance immediately after this transaction was applied.
+  balanceAfter     BigInt          @map("balance_after")
+  reference        String?         @db.VarChar(255)
+  description      String?         @db.Text
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  paymentRequest PaymentRequest? @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+
+  /// Last-line defense: at most one DEBIT and one CREDIT per payment request.
+  /// NULL payment_request_id rows (e.g. manual recharges) are not conflated in Postgres UNIQUE.
+  @@unique([paymentRequestId, type], map: "transactions_payment_request_id_type_key")
+  @@index([userId, createdAt(sort: Desc)], map: "transactions_user_id_created_at_idx")
+  @@index([createdAt], map: "transactions_created_at_idx")
+  @@index([type, createdAt], map: "transactions_type_created_at_idx")
+  @@index([paymentRequestId], map: "transactions_payment_request_id_idx")
+  @@map("transactions")
+}
+
+model PaymentEvent {
+  id               String            @id @default(uuid()) @db.Uuid
+  paymentRequestId String            @map("payment_request_id") @db.Uuid
+  userId           String            @map("user_id") @db.Uuid
+  type             PaymentEventType
+  fromStatus       PaymentRequestStatus? @map("from_status")
+  toStatus         PaymentRequestStatus? @map("to_status")
+  attempt          Int?
+  metadata         Json?             @db.JsonB
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  paymentRequest PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([paymentRequestId, createdAt], map: "payment_events_payment_request_id_created_at_idx")
+  @@index([userId, createdAt], map: "payment_events_user_id_created_at_idx")
+  @@index([type, createdAt], map: "payment_events_type_created_at_idx")
+  @@map("payment_events")
+}
+
+model OutboxMessage {
+  id               String       @id @default(uuid()) @db.Uuid
+  aggregateType    String       @map("aggregate_type") @db.VarChar(64)
+  aggregateId      String       @map("aggregate_id") @db.Uuid
+  eventType        String       @map("event_type") @db.VarChar(64)
+  payload          Json         @db.JsonB
+  status           OutboxStatus @default(PENDING)
+  attempts         Int          @default(0)
+  availableAt      DateTime     @default(now()) @map("available_at") @db.Timestamptz(3)
+  lockedAt         DateTime?    @map("locked_at") @db.Timestamptz(3)
+  publishedAt      DateTime?    @map("published_at") @db.Timestamptz(3)
+  lastError        String?      @map("last_error") @db.Text
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  paymentRequest PaymentRequest? @relation(fields: [aggregateId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, createdAt], map: "outbox_messages_status_available_at_created_at_idx")
+  @@index([aggregateId, createdAt], map: "outbox_messages_aggregate_id_created_at_idx")
+  @@map("outbox_messages")
 }

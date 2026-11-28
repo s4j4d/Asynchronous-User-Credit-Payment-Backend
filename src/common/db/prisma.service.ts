@@ -4,7 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 @Injectable()
 export class PrismaService
@@ -13,6 +13,15 @@ export class PrismaService
 {
   private readonly logger = new Logger(PrismaService.name);
   private connected = false;
+
+  constructor() {
+    super({
+      log:
+        process.env.NODE_ENV === 'development'
+          ? ['warn', 'error']
+          : ['error'],
+    });
+  }
 
   async onModuleInit(): Promise<void> {
     try {
@@ -36,5 +45,15 @@ export class PrismaService
 
   isConnected(): boolean {
     return this.connected;
+  }
+
+  /**
+   * Prisma does not declare raw SQL CHECK constraints. Keep this helper close to
+   * the DB module so callers can map known constraint failures deterministically.
+   */
+  isKnownRequestConstraintError(
+    error: unknown,
+  ): error is Prisma.PrismaClientKnownRequestError {
+    return error instanceof Prisma.PrismaClientKnownRequestError;
   }
 }
