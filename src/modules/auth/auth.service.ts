@@ -102,27 +102,6 @@ export class AuthService {
     return this.issueToken(user);
   }
 
-  async getMe(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        balance: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
-    return {
-      ...user,
-      balance: user.balance.toString(),
-    };
-  }
-
   private async issueToken(user: {
     id: string;
     email: string;

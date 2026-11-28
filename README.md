@@ -15,9 +15,10 @@ MVP backend for managing user credit balances and processing payment requests as
 
 - **Task 1 — Bootstrap & infrastructure**: complete.
 - **Task 2 — Prisma domain schema, constraints, migrations, seed**: complete (code/migration/seed); live DB migration apply not verified in this session because Docker Desktop engine was unavailable.
-- **Task 3 — Auth & RBAC**: complete (register/login/me, JWT bearer auth, admin/user policies, unit+e2e coverage).
+- **Task 3 — Auth & RBAC**: complete (register/login, JWT bearer auth, admin/user policies, unit+e2e coverage).
+- **Task 4 — Users & credits**: complete (current-user profile, admin user listing/detail, admin credit/recharge with ledger transaction, unit+e2e coverage).
 
-Planned next: users/credits (Task 4), payment submission + idempotency + outbox row (Task 5), outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
+Planned next: payment submission + idempotency + outbox row (Task 5), outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
 
 ## Quick Start
 
@@ -95,7 +96,7 @@ Endpoints:
 |---|---|---|---|
 | `POST` | `/api/auth/register` | Public | Register a new USER account; returns JWT access token + user |
 | `POST` | `/api/auth/login` | Public | Login with email/password; returns JWT access token + user |
-| `GET` | `/api/auth/me` | Bearer JWT | Current authenticated user profile |
+| `GET` | `/api/users/me` | Bearer JWT | Current authenticated user profile |
 
 Behavior:
 - Passwords hashed with `@nestjs/authentication` `PasswordHasher` (scrypt). Login verifies against stored hash; unknown emails still go through `verify(password, undefined)` to avoid timing-based account enumeration.
@@ -111,6 +112,24 @@ Seed users (after `npm run prisma:seed`):
 | `alice@tops.local` | USER | `Password123!` |
 | `bob@tops.local` | USER | `Password123!` |
 | `charlie@tops.local` | USER | `Password123!` |
+
+
+## Users & Credits (Task 4)
+
+Endpoints:
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/api/users/me` | Bearer JWT | Current authenticated user profile + balance |
+| `GET` | `/api/users` | Admin | Paginated user list with balances |
+| `GET` | `/api/users/:id` | Admin | User detail by UUID |
+| `POST` | `/api/users/:id/credit` | Admin | Credit/recharge a user balance; creates a CREDIT transaction ledger row |
+
+Behavior:
+- Balances are stored as integer minor units (`BIGINT`) in DB and serialized as strings in API responses to preserve precision.
+- Admin credit/recharge runs in a DB transaction: increments `users.balance`, then creates a `transactions` row (`type=CREDIT`, `paymentRequestId=null`, `balanceAfter` set to post-credit balance).
+- Amount validation: `amount` must be a positive integer (`minor units`).
+- RBAC: `GET /users/me` requires any authenticated user (`AuthenticatedUserPolicy`); admin endpoints require `AdminPolicy`.
 
 ## Scripts
 
@@ -165,6 +184,18 @@ Raw SQL CHECK constraints are in the initial migration because Prisma cannot dec
 
 Both endpoints are public (`@Public() @Can.Anyone()`).
 
+
+## Task 4 Acceptance Checklist
+
+- [x] `GET /api/users/me` returns current authenticated user profile/balance
+- [x] `GET /api/users` returns paginated users/balances (admin only)
+- [x] `GET /api/users/:id` returns user detail (admin only)
+- [x] `POST /api/users/:id/credit` credits balance and records CREDIT ledger transaction (admin only)
+- [x] Balance serialized as string in responses; amount validated as positive integer
+- [x] RBAC enforced (403 for non-admin on admin endpoints; 401 for missing token)
+- [x] Unit tests cover users service; e2e covers users/me/admin list/detail/credit/forbidden
+- [x] `npm run lint`, `npm run build`, `npm test`, `npm run test:e2e` pass
+
 ## Docker Compose
 
 ```bash
@@ -180,7 +211,7 @@ docker compose down -v    # stop + remove volumes
 - [x] `@nestjs/authentication` + `@nestjs/authorization` integrated; global auth guard enabled
 - [x] `POST /api/auth/register` creates USER, hashes password (scrypt), returns JWT
 - [x] `POST /api/auth/login` verifies credentials with timing-safe `PasswordHasher.verify`, returns JWT
-- [x] `GET /api/auth/me` returns current authenticated user (bearer token)
+- [x] `GET /api/users/me` returns current authenticated user (bearer token)
 - [x] JWT bearer provider loads current user from DB on every request
 - [x] RBAC policies: `AdminPolicy` (ADMIN) and `AuthenticatedUserPolicy` (any authenticated user)
 - [x] Public routes explicitly marked (`@Public() @Can.Anyone()`)
