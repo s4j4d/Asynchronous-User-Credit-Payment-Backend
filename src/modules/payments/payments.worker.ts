@@ -11,23 +11,7 @@ import type { ConsumeMessage } from 'amqplib';
 import { PrismaService } from '../../common/db/prisma.service.ts';
 import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.ts';
 import { OUTBOX_EVENT, PAYMENTS_QUEUE } from '../outbox/outbox.constants.ts';
-
-type ProcessEnvelope = {
-  aggregateType?: string;
-  aggregateId?: string;
-  eventType?: string;
-  payload?: { id?: string; userId?: string };
-};
-
-type SettlementResult =
-  | { kind: 'succeeded' }
-  | {
-      kind: 'failed';
-      failureType: PaymentFailureType;
-      reason: string;
-      retryable: boolean;
-    }
-  | { kind: 'skipped'; reason: string };
+import type { ProcessEnvelope, SettlementResult } from './dto/payment-process.types.ts';
 
 @Injectable()
 export class PaymentsWorkerService {

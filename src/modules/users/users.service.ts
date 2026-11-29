@@ -8,15 +8,7 @@ import type { CreditUserDto } from './dto/credit-user.dto.ts';
 import type { ListUsersQueryDto } from './dto/list-users-query.dto.ts';
 import type { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.ts';
 import type { UserResponseDto } from './dto/user-response.dto.ts';
-
-type UserRow = {
-  id: string;
-  email: string;
-  role: import('@prisma/client').UserRole;
-  balance: bigint;
-  createdAt: Date;
-  updatedAt: Date;
-};
+import type { UserRow } from './dto/user-row.types.ts';
 
 function toUserResponse(user: UserRow): UserResponseDto {
   return {

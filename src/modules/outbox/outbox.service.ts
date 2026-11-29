@@ -13,15 +13,7 @@ import {
   PAYMENTS_EXCHANGE,
   PAYMENTS_ROUTING_KEY,
 } from './outbox.constants.ts';
-
-type ClaimedOutbox = {
-  id: string;
-  aggregateType: string;
-  aggregateId: string;
-  eventType: string;
-  payload: unknown;
-  attempts: number;
-};
+import type { ClaimedOutbox } from './dto/claimed-outbox.types.ts';
 
 @Injectable()
 export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {

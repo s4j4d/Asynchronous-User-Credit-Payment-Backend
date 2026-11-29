@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../common/db/prisma.service.ts';
 import type { AdminReportQueryDto } from './dto/admin-report-query.dto.ts';
+import type { ReportAggregateResult } from './dto/report-aggregate.types.ts';
 import type { ReportScope } from './dto/report-scope.ts';
 import type { AdminReportResponseDto } from './dto/admin-report-response.dto.ts';
 
@@ -66,11 +67,7 @@ export class ReportsService {
     tx: Prisma.TransactionClient,
     from: string | null,
     to: string | null,
-  ): Promise<{
-    entries: { status: string; count: number; totalAmount: string }[];
-    totalCount: number;
-    totalAmount: string;
-  }> {
+  ): Promise<ReportAggregateResult> {
     const rows = await tx.paymentRequest.findMany({
       where: {
         createdAt: this.dateRangeWhere(from, to),
@@ -104,11 +101,7 @@ export class ReportsService {
     from: string | null,
     to: string | null,
     role: UserRole | undefined,
-  ): Promise<{
-    entries: { status: string; count: number; totalAmount: string }[];
-    totalCount: number;
-    totalAmount: string;
-  }> {
+  ): Promise<ReportAggregateResult> {
     const users = await tx.user.findMany({
       where: {
         role: role ? { equals: role } : undefined,
@@ -140,11 +133,7 @@ export class ReportsService {
   private async buildBalanceEntries(
     tx: Prisma.TransactionClient,
     role: UserRole | undefined,
-  ): Promise<{
-    entries: { status: string; count: number; totalAmount: string }[];
-    totalCount: number;
-    totalAmount: string;
-  }> {
+  ): Promise<ReportAggregateResult> {
     // balance scope: aggregate balances by role
     const users = await tx.user.findMany({
       where: {
