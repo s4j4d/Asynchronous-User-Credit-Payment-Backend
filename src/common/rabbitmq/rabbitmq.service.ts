@@ -5,8 +5,27 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { connect, type ChannelModel, type ConfirmChannel } from 'amqplib';
-import { PAYMENTS_EXCHANGE } from '../../modules/outbox/outbox.constants.js';
+import {
+  connect,
+  type ChannelModel,
+  type ConfirmChannel,
+  type ConsumeMessage,
+} from 'amqplib';
+import {
+  PAYMENTS_DLX_EXCHANGE,
+  PAYMENTS_EXCHANGE,
+  PAYMENTS_QUEUE,
+  PAYMENTS_ROUTING_KEY,
+} from '../../modules/outbox/outbox.constants.js';
+
+export type PaymentProcessMessage = {
+  messageId?: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  payload: unknown;
+  occurredAt?: string;
+};
 
 @Injectable()
 export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
@@ -18,8 +37,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly configService: ConfigService) {}
 
   async onModuleInit(): Promise<void> {
-    // Lazy connection: health checks and future publishers/consumers connect on demand.
-    // This keeps API bootstrap resilient when RMQ is temporarily unavailable in dev.
+    // Lazy connection: health checks and publishers/consumers connect on demand.
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -27,10 +45,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getConnection(): Promise<ChannelModel> {
-    if (this.connection) {
-      return this.connection;
-    }
-
+    if (this.connection) return this.connection;
     const url = this.configService.getOrThrow<string>('rabbitmq.url');
     this.connection = await connect(url);
     this.connection.on('close', () => {
@@ -66,9 +81,32 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   async assertTopology(): Promise<void> {
     if (this.topologyReady) return;
     const channel = await this.getPublishChannel();
-    // Task 6 only needs the exchange for publishing outbox events.
-    // Queues/bindings/DLQ are added in Task 7.
+
     await channel.assertExchange(PAYMENTS_EXCHANGE, 'topic', { durable: true });
+    await channel.assertExchange(PAYMENTS_DLX_EXCHANGE, 'topic', {
+      durable: true,
+    });
+
+    await channel.assertQueue(PAYMENTS_QUEUE.DLQ, { durable: true });
+    await channel.bindQueue(
+      PAYMENTS_QUEUE.DLQ,
+      PAYMENTS_DLX_EXCHANGE,
+      PAYMENTS_ROUTING_KEY.DEAD,
+    );
+
+    await channel.assertQueue(PAYMENTS_QUEUE.PROCESS, {
+      durable: true,
+      arguments: {
+        'x-dead-letter-exchange': PAYMENTS_DLX_EXCHANGE,
+        'x-dead-letter-routing-key': PAYMENTS_ROUTING_KEY.DEAD,
+      },
+    });
+    await channel.bindQueue(
+      PAYMENTS_QUEUE.PROCESS,
+      PAYMENTS_EXCHANGE,
+      PAYMENTS_ROUTING_KEY.CREATED,
+    );
+
     this.topologyReady = true;
   }
 
@@ -95,6 +133,48 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       await new Promise<void>((resolve) => channel.once('drain', resolve));
     }
     await channel.waitForConfirms();
+  }
+
+  async consume(
+    queue: string,
+    onMessage: (msg: ConsumeMessage) => Promise<void>,
+    options: { prefetch?: number } = {},
+  ): Promise<{ cancel: () => Promise<void> }> {
+    await this.assertTopology();
+    const connection = await this.getConnection();
+    const channel = await connection.createChannel();
+    const prefetch =
+      options.prefetch ??
+      this.configService.get<number>('rabbitmq.prefetch', 10);
+    await channel.prefetch(prefetch);
+
+    const consumer = await channel.consume(queue, (msg) => {
+      if (!msg) return;
+      void onMessage(msg)
+        .then(() => {
+          if (channel) channel.ack(msg);
+        })
+        .catch((error: unknown) => {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          this.logger.error(
+            `Consumer handler failed for queue=${queue}: ${message}`,
+          );
+          // Do not requeue by default; DLQ is configured on the queue.
+          try {
+            channel.nack(msg, false, false);
+          } catch {
+            // channel may be closed
+          }
+        });
+    });
+
+    return {
+      cancel: async () => {
+        await channel.cancel(consumer.consumerTag).catch(() => undefined);
+        await channel.close().catch(() => undefined);
+      },
+    };
   }
 
   async ping(): Promise<boolean> {
