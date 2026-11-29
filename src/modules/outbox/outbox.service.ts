@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   OnModuleDestroy,
-  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutboxStatus } from '@prisma/client';
@@ -12,11 +11,11 @@ import {
   OUTBOX_EVENT,
   PAYMENTS_EXCHANGE,
   PAYMENTS_ROUTING_KEY,
-} from './outbox.constants.ts';
-import type { ClaimedOutbox } from './dto/claimed-outbox.types.ts';
+} from './constants/outbox.constants.ts';
+import type { ClaimedOutbox } from './types/claimed-outbox.types.ts';
 
 @Injectable()
-export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
+export class OutboxPublisherService implements OnModuleDestroy {
   private readonly logger = new Logger(OutboxPublisherService.name);
   private timer: NodeJS.Timeout | undefined;
   private polling = false;
@@ -28,11 +27,9 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
   ) {}
 
-  onModuleInit(): void {
-    if (process.env.NODE_ENV === 'test') {
-      this.enabled = false;
-      return;
-    }
+  async start(): Promise<void> {
+    if (this.timer) return;
+    this.enabled = true;
     const intervalMs = this.config.get<number>(
       'OUTBOX_POLL_INTERVAL_MS',
       1000,
@@ -44,17 +41,20 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
         this.logger.error(`Outbox poll failed: ${message}`);
       });
     }, intervalMs);
-    // Don't keep the process alive just for the timer in tests/shutdown paths.
     this.timer.unref?.();
     this.logger.log(`Outbox publisher started (interval=${intervalMs}ms)`);
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async stop(): Promise<void> {
     this.enabled = false;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
     }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.stop();
   }
 
   async pollOnce(): Promise<number> {

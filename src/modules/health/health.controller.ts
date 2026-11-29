@@ -8,9 +8,9 @@ import {
   HealthCheckService,
   HealthIndicatorFunction,
 } from '@nestjs/terminus';
-import { PrismaHealthIndicator } from './prisma.health.ts';
-import { RedisHealthIndicator } from './redis.health.ts';
-import { RabbitmqHealthIndicator } from './rabbitmq.health.ts';
+import { PrismaHealthIndicator } from './utils/prisma.health.ts';
+import { RedisHealthIndicator } from './utils/redis.health.ts';
+import { RabbitmqHealthIndicator } from './utils/rabbitmq.health.ts';
 
 @ApiTags('health')
 @Public()

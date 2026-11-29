@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -25,7 +26,7 @@ import {
   PaymentDlqEntryDto,
   PaymentDlqListResponseDto,
 } from './dto/payment-retry.dto.ts';
-import type { PaymentRequestRow } from './dto/payment-request-row.types.ts';
+import type { PaymentRequestRow } from './types/payment-request-row.types.ts';
 
 function toPaymentResponse(row: PaymentRequestRow): PaymentRequestDto {
   return {
@@ -35,6 +36,7 @@ function toPaymentResponse(row: PaymentRequestRow): PaymentRequestDto {
     reference: row.reference,
     description: row.description ?? null,
     idempotencyKey: row.idempotencyKey,
+    requestPayloadHash: row.requestPayloadHash ?? null,
     status: row.status,
     attempts: row.attempts,
     failureType: row.failureType ?? null,
@@ -47,6 +49,16 @@ function toPaymentResponse(row: PaymentRequestRow): PaymentRequestDto {
   };
 }
 
+function sha256Hex(input: string): string {
+  return require('crypto').createHash('sha256').update(input).digest('hex');
+}
+
+function payloadHash(dto: CreatePaymentRequestDto): string {
+  return sha256Hex(
+    `${dto.amount}|${dto.reference}|${dto.description ?? ''}|${dto.idempotencyKey}`,
+  );
+}
+
 const REQUEST_SELECT = {
   id: true,
   userId: true,
@@ -54,6 +66,7 @@ const REQUEST_SELECT = {
   reference: true,
   description: true,
   idempotencyKey: true,
+  requestPayloadHash: true,
   status: true,
   attempts: true,
   failureType: true,
@@ -86,7 +99,8 @@ export class PaymentsService {
             amount,
             reference: dto.reference,
             description: dto.description ?? null,
-            idempotencyKey: dto.idempotencyKey,
+            idempotencyKey: dto.idempotencyKey ?? crypto.randomUUID(),
+            requestPayloadHash: payloadHash(dto),
             status: PaymentRequestStatus.PENDING,
           },
           select: REQUEST_SELECT,
@@ -146,6 +160,12 @@ export class PaymentsService {
         if (!existing) {
           throw new ConflictException(
             'Idempotency key conflict; retry the request',
+          );
+        }
+        // Same idempotencyKey with a different payload hash is a conflict.
+        if (existing.requestPayloadHash !== payloadHash(dto)) {
+          throw new ConflictException(
+            'Idempotency key conflict: same key used with a different payload',
           );
         }
         return { request: toPaymentResponse(existing), replayed: true };

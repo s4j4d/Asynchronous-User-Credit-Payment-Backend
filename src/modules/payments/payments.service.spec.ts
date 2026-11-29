@@ -26,6 +26,7 @@ type MockPrisma = {
     findFirst: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
   };
+  outboxMessage: { findMany: ReturnType<typeof vi.fn> };
 };
 
 describe('PaymentsService', () => {
@@ -40,6 +41,7 @@ describe('PaymentsService', () => {
     reference: 'ORDER-1',
     description: 'desc',
     idempotencyKey: 'idem-1',
+    requestPayloadHash: 'a952f6337b6dd5e5051680055252a1ffca97168282b86dcf9eee7f93c2f84496',
     status: PaymentRequestStatus.PENDING,
     attempts: 0,
     failureType: null,

@@ -16,7 +16,7 @@ import {
   PAYMENTS_EXCHANGE,
   PAYMENTS_QUEUE,
   PAYMENTS_ROUTING_KEY,
-} from '../../modules/outbox/outbox.constants.ts';
+} from '../../modules/outbox/constants/outbox.constants.ts';
 
 export type PaymentProcessMessage = {
   messageId?: string;
@@ -157,15 +157,26 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       this.configService.get<number>('rabbitmq.prefetch', 10);
     await channel.prefetch(prefetch);
 
+    const inFlight = new Map<string, Promise<void>>();
+    const cancelTimeoutMs = Number.parseInt(
+      this.configService.get<string>('rabbitmq.cancelTimeoutMs') ??
+        '10000',
+      10,
+    );
+
     const consumer = await channel.consume(queue, (msg) => {
       if (!msg) return;
-      void onMessage(msg)
-        .then(() => {
-          if (channel) channel.ack(msg);
-        })
-        .catch((error: unknown) => {
-          const message =
-            error instanceof Error ? error.message : String(error);
+      const p = (async () => {
+        try {
+          await onMessage(msg);
+          try {
+            if (channel) channel.ack(msg);
+          } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            this.logger.error(`Failed to ack message queue=${queue}: ${message}`);
+          }
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
           this.logger.error(
             `Consumer handler failed for queue=${queue}: ${message}`,
           );
@@ -175,13 +186,50 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
           } catch {
             // channel may be closed
           }
-        });
+        } finally {
+          inFlight.delete(msg.fields?.consumerTag ?? msg.content.toString('hex'));
+        }
+      })();
+      inFlight.set(msg.fields?.consumerTag ?? msg.content.toString('hex'), p);
     });
 
     return {
       cancel: async () => {
-        await channel.cancel(consumer.consumerTag).catch(() => undefined);
-        await channel.close().catch(() => undefined);
+        try {
+          await channel.cancel(consumer.consumerTag);
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.error(
+            `Failed to cancel consumer tag for queue=${queue}: ${message}`,
+          );
+        }
+
+        // Wait for in-flight handlers to finish (drain), then close the channel.
+        const drained = new Promise<void>((resolve) => {
+          const check = () => {
+            if (inFlight.size === 0) {
+              resolve();
+            } else {
+              setTimeout(check, 10);
+            }
+          };
+          check();
+        });
+        await Promise.race([drained, new Promise((resolve) => setTimeout(resolve, cancelTimeoutMs))]);
+        if (inFlight.size > 0) {
+          this.logger.warn(
+            `Consumer cancel for queue=${queue}: ${inFlight.size} message(s) still in-flight after ${cancelTimeoutMs}ms`,
+          );
+        }
+
+        try {
+          await channel.close();
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.error(
+            `Failed to close channel for queue=${queue}: ${message}`,
+          );
+        }
       },
     };
   }
@@ -194,12 +242,25 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   async close(): Promise<void> {
+    const errors: string[] = [];
     if (this.publishChannel) {
-      await this.publishChannel.close().catch(() => undefined);
+      try {
+        await this.publishChannel.close();
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`publish channel: ${message}`);
+        this.logger.error(`Failed to close publish channel: ${message}`);
+      }
       this.publishChannel = undefined;
     }
     if (this.connection) {
-      await this.connection.close().catch(() => undefined);
+      try {
+        await this.connection.close();
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`connection: ${message}`);
+        this.logger.error(`Failed to close connection: ${message}`);
+      }
       this.connection = undefined;
       this.logger.log('RabbitMQ connection closed');
     }

@@ -10,6 +10,8 @@ import { PaymentsWorkerService } from './payments.worker.ts';
 type Tx = {
   paymentRequest: {
     findUnique: ReturnType<typeof vi.fn>;
+    findUniqueOrThrow: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
@@ -21,6 +23,7 @@ type Tx = {
   user: {
     updateMany: ReturnType<typeof vi.fn>;
     findUnique: ReturnType<typeof vi.fn>;
+    findUniqueOrThrow: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -35,6 +38,7 @@ describe('PaymentsWorkerService', () => {
     tx = {
       paymentRequest: {
         findUnique: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({}),
@@ -47,6 +51,7 @@ describe('PaymentsWorkerService', () => {
       user: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({ balance: 900n }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ balance: 900n }),
       },
     };
     prisma = { $transaction: vi.fn(async (cb: any) => cb(tx)), paymentRequest: tx.paymentRequest };
@@ -54,6 +59,7 @@ describe('PaymentsWorkerService', () => {
     config = {
       get: vi.fn((key: string, def?: any) => {
         const map: Record<string, any> = {
+          ENABLE_FAILURE_SIMULATION: true,
           FAILURE_FAIL_TOKEN: 'FAIL',
           FAILURE_FLAKY_TOKEN: 'FLAKY',
           FAILURE_RANDOM_BASE: 0,
@@ -81,16 +87,16 @@ describe('PaymentsWorkerService', () => {
         userId: 'u1',
         status: PaymentRequestStatus.PENDING,
         attempts: 0,
-      })
-      .mockResolvedValueOnce({
-        id: 'pr-1',
-        userId: 'u1',
-        amount: 100n,
-        reference: 'ORDER-1',
-        description: null,
-        status: PaymentRequestStatus.PROCESSING,
-        attempts: 1,
       });
+    tx.paymentRequest.findUniqueOrThrow.mockResolvedValue({
+      id: 'pr-1',
+      userId: 'u1',
+      amount: 100n,
+      reference: 'ORDER-1',
+      description: null,
+      status: PaymentRequestStatus.PROCESSING,
+      attempts: 1,
+    });
 
     await service.handleMessage(
       msg({
@@ -139,20 +145,20 @@ describe('PaymentsWorkerService', () => {
         userId: 'u1',
         status: PaymentRequestStatus.PENDING,
         attempts: 0,
-      })
-      .mockResolvedValueOnce({
-        id: 'pr-1',
-        userId: 'u1',
-        amount: 100n,
-        reference: 'ORDER-FAIL',
-        description: null,
-        status: PaymentRequestStatus.PROCESSING,
-        attempts: 1,
       });
+    tx.paymentRequest.findUniqueOrThrow.mockResolvedValue({
+      id: 'pr-1',
+      userId: 'u1',
+      amount: 100n,
+      reference: 'ORDER-FAIL',
+      description: null,
+      status: PaymentRequestStatus.PROCESSING,
+      attempts: 1,
+    });
 
     await service.handleMessage(msg({ payload: { id: 'pr-1', userId: 'u1' } }));
 
-    expect(tx.paymentRequest.update).toHaveBeenCalledWith(
+    expect(tx.paymentRequest.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: PaymentRequestStatus.FAILED,
@@ -170,25 +176,25 @@ describe('PaymentsWorkerService', () => {
         userId: 'u1',
         status: PaymentRequestStatus.PENDING,
         attempts: 0,
-      })
-      .mockResolvedValueOnce({
-        id: 'pr-1',
-        userId: 'u1',
-        amount: 100n,
-        reference: 'ORDER-FLAKY',
-        description: null,
-        status: PaymentRequestStatus.PROCESSING,
-        attempts: 1,
       });
+    tx.paymentRequest.findUniqueOrThrow.mockResolvedValue({
+      id: 'pr-1',
+      userId: 'u1',
+      amount: 100n,
+      reference: 'ORDER-FLAKY',
+      description: null,
+      status: PaymentRequestStatus.PROCESSING,
+      attempts: 1,
+    });
 
     await service.handleMessage(msg({ payload: { id: 'pr-1', userId: 'u1' } }));
 
-    const updateCall = tx.paymentRequest.update.mock.calls.find(
+    const updateCall = tx.paymentRequest.updateMany.mock.calls.find(
       (c: any[]) => c[0]?.data?.status === PaymentRequestStatus.PENDING,
     );
     expect(updateCall).toBeTruthy();
-    expect(updateCall[0].data.failureType).toBe(PaymentFailureType.TECHNICAL);
-    expect(updateCall[0].data.nextRetryAt).toBeInstanceOf(Date);
+    expect(updateCall![0].data.failureType).toBe(PaymentFailureType.TECHNICAL);
+    expect(updateCall![0].data.nextRetryAt).toBeInstanceOf(Date);
     expect(tx.paymentEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -206,22 +212,22 @@ describe('PaymentsWorkerService', () => {
         userId: 'u1',
         status: PaymentRequestStatus.PENDING,
         attempts: 0,
-      })
-      .mockResolvedValueOnce({
-        id: 'pr-1',
-        userId: 'u1',
-        amount: 100n,
-        reference: 'ORDER-1',
-        description: null,
-        status: PaymentRequestStatus.PROCESSING,
-        attempts: 1,
       });
+    tx.paymentRequest.findUniqueOrThrow.mockResolvedValue({
+      id: 'pr-1',
+      userId: 'u1',
+      amount: 100n,
+      reference: 'ORDER-1',
+      description: null,
+      status: PaymentRequestStatus.PROCESSING,
+      attempts: 1,
+    });
     tx.user.updateMany.mockResolvedValue({ count: 0 });
     tx.user.findUnique.mockResolvedValue({ balance: 50n });
 
     await service.handleMessage(msg({ payload: { id: 'pr-1', userId: 'u1' } }));
 
-    expect(tx.paymentRequest.update).toHaveBeenCalledWith(
+    expect(tx.paymentRequest.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: PaymentRequestStatus.FAILED,
@@ -246,8 +252,10 @@ describe('PaymentsWorkerService', () => {
     expect(tx.paymentEvent.create).not.toHaveBeenCalled();
   });
 
-  it('ignores malformed messages without payment id', async () => {
-    await service.handleMessage(msg({ foo: 'bar' }));
+  it('throws on malformed messages without payment id (nack → DLQ)', async () => {
+    await expect(service.handleMessage(msg({ foo: 'bar' }))).rejects.toThrow(
+      'Message has no payment request id',
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -47,6 +49,7 @@ export class PaymentsController {
   @Can(AuthenticatedUserPolicy, 'access')
   @UseGuards(ThrottleGuard)
   @Throttle({ scope: 'payment', limit: 30, ttlMs: 60_000 })
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Submit a payment request (idempotent)',
     description:
@@ -54,7 +57,7 @@ export class PaymentsController {
   })
   @ApiCreatedResponse({
     type: PaymentRequestDto,
-    description: 'Payment request created (or replayed).',
+    description: 'Payment request accepted (202) or replayed (200).',
   })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Authenticated user required' })

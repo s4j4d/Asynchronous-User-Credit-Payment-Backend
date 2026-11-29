@@ -8,6 +8,7 @@ export const PaymentRequestSchema = z.object({
   reference: z.string(),
   description: z.string().nullable(),
   idempotencyKey: z.string(),
+  requestPayloadHash: z.string().nullable(),
   status: z.string(),
   attempts: z.number(),
   failureType: z.string().nullable(),
@@ -37,6 +38,9 @@ export class PaymentRequestDto {
 
   @ApiProperty({ description: 'Idempotency key used for this submission.' })
   idempotencyKey!: string;
+
+  @ApiProperty({ description: 'SHA-256 of the submission payload (idempotency conflict detection).', nullable: true })
+  requestPayloadHash!: string | null;
 
   @ApiProperty({
     description:

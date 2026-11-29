@@ -9,6 +9,11 @@ import { PrismaService } from '../src/common/db/prisma.service.ts';
 import { RedisService } from '../src/common/redis/redis.service.ts';
 import { RabbitmqService } from '../src/common/rabbitmq/rabbitmq.service.ts';
 
+function e2ePayloadHash(amount: number, reference: string, description?: string, idempotencyKey?: string): string {
+  const crypto = require('crypto');
+  return crypto.createHash('sha256').update(`${amount}|${reference}|${description ?? ''}|${idempotencyKey ?? ''}`).digest('hex');
+}
+
 type UserRow = {
   id: string;
   email: string;
@@ -29,6 +34,53 @@ type TxRow = {
   reference: string | null;
   description: string | null;
   createdAt: Date;
+};
+
+type PaymentRequestRow = {
+  id: string;
+  userId: string;
+  amount: bigint;
+  reference: string;
+  description: string | null;
+  idempotencyKey: string;
+  requestPayloadHash: string | null;
+  status: string;
+  attempts: number;
+  failureType: string | null;
+  failureReason: string | null;
+  nextRetryAt: Date | null;
+  processingStartedAt: Date | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type PaymentEventRow = {
+  id: string;
+  paymentRequestId: string;
+  userId: string;
+  type: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  attempt: number | null;
+  metadata: any;
+  createdAt: Date;
+};
+
+type OutboxRow = {
+  id: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  payload: any;
+  status: string;
+  attempts: number;
+  availableAt: Date;
+  lockedAt: Date | null;
+  publishedAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 describe('App (e2e)', () => {
@@ -150,6 +202,14 @@ describe('App (e2e)', () => {
         },
       };
       const transactionModel = {
+        findFirst: async ({ where, select }: any) => {
+          const found = txs.find((t) => {
+            if (where.userId && t.userId !== where.userId) return false;
+            if (where.type && t.type !== where.type) return false;
+            return true;
+          });
+          return found ? selectFields(found, select) : null;
+        },
         create: async ({ data }: any) => {
           const row: TxRow = {
             id: `tx-${++idSeq}`,
@@ -194,6 +254,12 @@ describe('App (e2e)', () => {
             reference: data.reference,
             description: data.description ?? null,
             idempotencyKey: data.idempotencyKey,
+            requestPayloadHash: e2ePayloadHash(
+              Number(data.amount),
+              data.reference,
+              data.description,
+              data.idempotencyKey,
+            ),
             status: data.status ?? 'PENDING',
             attempts: data.attempts ?? 0,
             failureType: data.failureType ?? null,
@@ -454,7 +520,7 @@ describe('App (e2e)', () => {
     const response = await request(app.getHttpServer())
       .post('/api/users/00000000-0000-4000-8000-000000000002/credit')
       .set('Authorization', `Bearer ${token}`)
-      .send({ amount: 50000, reference: 'ADMIN-001', description: 'Recharge' })
+      .send({ amount: 50000, reference: 'ADMIN-001', idempotencyKey: 'idem-credit-1', description: 'Recharge' })
       .expect(201);
     expect(response.body.balance).toBe('150000');
     expect(txs.length).toBe(1);
@@ -482,7 +548,7 @@ describe('App (e2e)', () => {
         description: 'Test order',
         idempotencyKey: 'idem-1',
       })
-      .expect(201);
+      .expect(202);
 
     expect(response.body).toMatchObject({
       userId: '00000000-0000-4000-8000-000000000002',
@@ -512,12 +578,12 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send(payload)
-      .expect(201);
+      .expect(202);
     const second = await request(app.getHttpServer())
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send(payload)
-      .expect(201);
+      .expect(202);
 
     expect(second.body.id).toBe(first.body.id);
     expect(paymentRequests.length).toBe(1);
@@ -535,7 +601,7 @@ describe('App (e2e)', () => {
         reference: 'A',
         idempotencyKey: 'idem-a',
       })
-      .expect(201);
+      .expect(202);
 
     const response = await request(app.getHttpServer())
       .get('/api/payments')
@@ -551,7 +617,7 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send({ amount: 1000, reference: 'A', idempotencyKey: 'idem-b' })
-      .expect(201);
+      .expect(202);
 
     const found = await request(app.getHttpServer())
       .get(`/api/payments/${created.body.id}`)
@@ -578,7 +644,7 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send({ amount: 1000, reference: 'C-1', idempotencyKey: 'idem-cancel-1' })
-      .expect(201);
+      .expect(202);
     const cancelled = await request(app.getHttpServer())
       .post(`/api/payments/${created.body.id}/cancel`)
       .set('Authorization', `Bearer ${token}`)
@@ -592,7 +658,7 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${aliceToken}`)
       .send({ amount: 1000, reference: 'C-2', idempotencyKey: 'idem-cancel-2' })
-      .expect(201);
+      .expect(202);
     await request(app.getHttpServer())
       .post('/api/auth/register')
       .send({ email: 'bob@tops.local', password: 'Password123!' })
@@ -621,7 +687,7 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send({ amount: 1000, reference: 'R-1', idempotencyKey: 'idem-retry-1' })
-      .expect(201);
+      .expect(202);
     await request(app.getHttpServer())
       .post(`/api/payments/${created.body.id}/retry`)
       .set('Authorization', `Bearer ${token}`)
@@ -669,12 +735,12 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send(payload)
-      .expect(201);
+      .expect(202);
     const second = await request(app.getHttpServer())
       .post('/api/payments')
       .set('Authorization', `Bearer ${token}`)
       .send(payload)
-      .expect(201);
+      .expect(202);
     expect(second.body.id).toBe(first.body.id);
     const list = await request(app.getHttpServer())
       .get('/api/payments')

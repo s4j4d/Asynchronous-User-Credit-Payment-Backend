@@ -79,18 +79,22 @@ describe('UsersService', () => {
   it('creditUser increments balance and creates CREDIT transaction', async () => {
     const tx = {
       user: {
-        findUnique: vi.fn().mockResolvedValue({ id: 'u1' }),
+        findUnique: vi.fn().mockResolvedValue({ balance: 100000n }),
         update: vi.fn().mockResolvedValue({ ...userRow, balance: 150000n }),
       },
       transaction: {
+        findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: 'tx1' }),
+        update: vi.fn().mockResolvedValue({ id: 'tx1', balanceAfter: 150000n }),
       },
     };
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', balance: 100000n });
     prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
 
     const result = await service.creditUser('u1', {
       amount: 50000,
       reference: 'ADMIN-001',
+      idempotencyKey: 'IDEMP-001',
       description: 'Recharge',
     });
 
@@ -113,6 +117,7 @@ describe('UsersService', () => {
         type: TransactionType.CREDIT,
         amount: 50000n,
         balanceAfter: 150000n,
+        idempotencyKey: 'IDEMP-001',
         reference: 'ADMIN-001',
         description: 'Recharge',
       },
@@ -129,7 +134,7 @@ describe('UsersService', () => {
       transaction: { create: vi.fn() },
     };
     prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
-    await expect(service.creditUser('missing', { amount: 100 })).rejects.toBeInstanceOf(
+    await expect(service.creditUser('missing', { amount: 100, reference: 'R', idempotencyKey: 'IK' })).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });

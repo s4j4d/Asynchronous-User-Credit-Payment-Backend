@@ -7,6 +7,7 @@ export type PaymentRequestRow = {
   reference: string;
   description: string | null;
   idempotencyKey: string;
+  requestPayloadHash: string | null;
   status: PaymentRequestStatus;
   attempts: number;
   failureType: string | null;

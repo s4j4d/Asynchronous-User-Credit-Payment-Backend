@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
-import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.ts';
+import { RabbitmqService } from '../../../common/rabbitmq/rabbitmq.service.ts';
 
 @Injectable()
 export class RabbitmqHealthIndicator {

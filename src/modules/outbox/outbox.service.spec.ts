@@ -1,7 +1,7 @@
 import { OutboxStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OutboxPublisherService } from './outbox.service.ts';
-import { OUTBOX_EVENT, PAYMENTS_EXCHANGE, PAYMENTS_ROUTING_KEY } from './outbox.constants.ts';
+import { OUTBOX_EVENT, PAYMENTS_EXCHANGE, PAYMENTS_ROUTING_KEY } from './constants/outbox.constants.ts';
 
 type Row = {
   id: string;
@@ -23,7 +23,7 @@ describe('OutboxPublisherService', () => {
   let publish: ReturnType<typeof vi.fn>;
   let prisma: any;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     rows = [
       {
         id: 'ob-1',
@@ -105,7 +105,7 @@ describe('OutboxPublisherService', () => {
     };
 
     service = new OutboxPublisherService(prisma, { publish } as any, config as any);
-    service.setEnabled(true);
+    await service.start();
   });
 
   it('publishes pending outbox rows and marks them PUBLISHED', async () => {

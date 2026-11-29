@@ -74,11 +74,13 @@ model PaymentRequest {
   reference      String               @db.VarChar(255)
   description    String?              @db.Text
   idempotencyKey String               @unique @map("idempotency_key") @db.VarChar(255)
+  requestPayloadHash String?          @map("request_payload_hash") @db.VarChar(64)
   status         PaymentRequestStatus @default(PENDING)
   attempts       Int                  @default(0)
   failureType    PaymentFailureType?  @map("failure_type")
   failureReason  String?              @map("failure_reason") @db.VarChar(255)
   nextRetryAt    DateTime?            @map("next_retry_at") @db.Timestamptz(3)
+  queuedAt       DateTime?            @map("queued_at") @db.Timestamptz(3)
   processingStartedAt DateTime?       @map("processing_started_at") @db.Timestamptz(3)
   completedAt    DateTime?            @map("completed_at") @db.Timestamptz(3)
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -108,6 +110,9 @@ model Transaction {
   balanceAfter     BigInt          @map("balance_after")
   reference        String?         @db.VarChar(255)
   description      String?         @db.Text
+  /// Idempotency key for manual recharges (payment_request_id IS NULL). UNIQUE
+  /// so the same key can't credit twice; same key + different amount = 409.
+  idempotencyKey   String?         @map("idempotency_key") @db.VarChar(255)
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -116,6 +121,7 @@ model Transaction {
   /// Last-line defense: at most one DEBIT and one CREDIT per payment request.
   /// NULL payment_request_id rows (e.g. manual recharges) are not conflated in Postgres UNIQUE.
   @@unique([paymentRequestId, type], map: "transactions_payment_request_id_type_key")
+  @@unique([idempotencyKey], map: "transactions_idempotency_key_key")
   @@index([userId, createdAt(sort: Desc)], map: "transactions_user_id_created_at_idx")
   @@index([createdAt], map: "transactions_created_at_idx")
   @@index([type, createdAt], map: "transactions_type_created_at_idx")

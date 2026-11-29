@@ -12,6 +12,7 @@ export const DB_CONSTRAINT = {
   paymentRequestIdempotency: 'payment_requests_idempotency_key_key',
   transactionPaymentRequestTypeUnique:
     'transactions_payment_request_id_type_key',
+  transactionIdempotencyKey: 'transactions_idempotency_key_key',
   userEmailUnique: 'users_email_key',
 } as const;
 

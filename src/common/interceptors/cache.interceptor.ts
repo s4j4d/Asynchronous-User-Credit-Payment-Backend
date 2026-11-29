@@ -11,7 +11,7 @@ import { CACHE_METADATA, type CacheOptions } from '../decorators/cache.decorator
 import { Reflector } from '@nestjs/core';
 import { from, Observable, of, switchMap } from 'rxjs';
 import { map } from 'rxjs/operators';
-import type { CachedResponse } from './dto/cached-response.types.ts';
+import type { CachedResponse } from './types/cached-response.types.ts';
 
 @Injectable()
 export class CacheInterceptor implements NestInterceptor {
