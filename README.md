@@ -17,8 +17,9 @@ MVP backend for managing user credit balances and processing payment requests as
 - **Task 2 — Prisma domain schema, constraints, migrations, seed**: complete (code/migration/seed); live DB migration apply not verified in this session because Docker Desktop engine was unavailable.
 - **Task 3 — Auth & RBAC**: complete (register/login, JWT bearer auth, admin/user policies, unit+e2e coverage).
 - **Task 4 — Users & credits**: complete (current-user profile, admin user listing/detail, admin credit/recharge with ledger transaction, unit+e2e coverage).
+- **Task 5 — Payment submission + idempotency + outbox row**: complete (submit/list/get payment requests, idempotent replay by `idempotencyKey`, atomic PaymentRequest+PaymentEvent+OutboxMessage creation, unit+e2e coverage).
 
-Planned next: payment submission + idempotency + outbox row (Task 5), outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
+Planned next: outbox publisher (Task 6), RMQ topology/worker claim (Task 7), settlement/simulation/atomic debit (Task 8), cancel/reaper (Task 9), retry/manual retry/DLQ (Task 10), admin reports/caching/rate limiting (Task 11), E2E acceptance/reconciliation/docs (Task 12).
 
 ## Quick Start
 
@@ -114,6 +115,23 @@ Seed users (after `npm run prisma:seed`):
 | `charlie@tops.local` | USER | `Password123!` |
 
 
+
+## Payments (Task 5)
+
+Endpoints:
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/payments` | Bearer JWT (user) | Submit a payment request; idempotent by `idempotencyKey` |
+| `GET` | `/api/payments` | Bearer JWT (user) | List current user's payment requests (newest first) |
+| `GET` | `/api/payments/:id` | Bearer JWT (user) | Get own payment request by UUID |
+
+Behavior:
+- `POST /api/payments` runs in a single DB transaction: creates `PaymentRequest` (`status=PENDING`, `attempts=0`), `PaymentEvent` (`CREATED`, `fromStatus=null`, `toStatus=PENDING`), and `OutboxMessage` (`aggregateType=payment_request`, `eventType=payment_request.created`, `status=PENDING`).
+- Idempotency: unique `idempotencyKey` on `payment_requests`; on conflict the original request is returned (replayed) without creating duplicate rows/events/outbox messages.
+- Ownership: list/get are scoped to the authenticated user's `userId`; unknown IDs return 404.
+- Amount is integer minor units (`BIGINT` in DB, string in API responses).
+
 ## Users & Credits (Task 4)
 
 Endpoints:
@@ -184,6 +202,17 @@ Raw SQL CHECK constraints are in the initial migration because Prisma cannot dec
 
 Both endpoints are public (`@Public() @Can.Anyone()`).
 
+
+
+## Task 5 Acceptance Checklist
+
+- [x] `POST /api/payments` creates PENDING payment request with CREATED event and outbox row in one transaction
+- [x] Same `idempotencyKey` replay returns original request without duplicate rows/events/outbox messages
+- [x] `GET /api/payments` lists own requests; `GET /api/payments/:id` returns own request / 404 for unknown
+- [x] Auth enforced (401 missing token); ownership scoped to authenticated user
+- [x] Unit tests cover payments service (create, replay, conflict, not-found, list)
+- [x] E2E covers submit, replay, list, get/404, 401
+- [x] `npm run lint`, `npm run build`, `npm test`, `npm run test:e2e` pass
 
 ## Task 4 Acceptance Checklist
 

@@ -1,0 +1,82 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { Can } from '@nestjs/authorization';
+import { CurrentUser } from '@nestjs/authentication';
+import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.js';
+import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
+import { PaymentListResponseDto } from './dto/payment-list-response.dto.js';
+import { PaymentRequestDto } from './dto/payment-request-response.dto.js';
+import { PaymentsService } from './payments.service.js';
+
+@ApiTags('payments')
+@ApiBearerAuth()
+@Controller('payments')
+export class PaymentsController {
+  constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Post()
+  @Can(AuthenticatedUserPolicy, 'access')
+  @ApiOperation({
+    summary: 'Submit a payment request (idempotent)',
+    description:
+      'Creates a PENDING payment request, a CREATED payment event, and an outbox row in one transaction. Replaying the same idempotencyKey returns the original request.',
+  })
+  @ApiCreatedResponse({
+    type: PaymentRequestDto,
+    description: 'Payment request created (or replayed).',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Authenticated user required' })
+  async submit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreatePaymentRequestDto,
+  ): Promise<PaymentRequestDto> {
+    const { request } = await this.paymentsService.submit(user.id, dto);
+    return request;
+  }
+
+  @Get()
+  @Can(AuthenticatedUserPolicy, 'access')
+  @ApiOperation({ summary: 'List payment requests for the current user' })
+  @ApiOkResponse({ type: PaymentListResponseDto })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Authenticated user required' })
+  async list(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<PaymentListResponseDto> {
+    const items = await this.paymentsService.listForUser(user.id);
+    return { items };
+  }
+
+  @Get(':id')
+  @Can(AuthenticatedUserPolicy, 'access')
+  @ApiOperation({ summary: 'Get a payment request by id (own requests only)' })
+  @ApiOkResponse({ type: PaymentRequestDto })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Authenticated user required' })
+  @ApiNotFoundResponse({ description: 'Payment request not found' })
+  getById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<PaymentRequestDto> {
+    return this.paymentsService.getByIdForUser(user.id, id);
+  }
+}

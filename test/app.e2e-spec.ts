@@ -35,6 +35,9 @@ describe('App (e2e)', () => {
   let app: INestApplication<App>;
   let users: UserRow[];
   let txs: TxRow[];
+  let paymentRequests: PaymentRequestRow[];
+  let paymentEvents: PaymentEventRow[];
+  let outboxMessages: OutboxRow[];
   let idSeq: number;
 
   const passwordHasher = new PasswordHasher({ logN: 10 });
@@ -42,6 +45,9 @@ describe('App (e2e)', () => {
   beforeEach(async () => {
     users = [];
     txs = [];
+    paymentRequests = [];
+    paymentEvents = [];
+    outboxMessages = [];
     idSeq = 1;
     const adminHash = await passwordHasher.hash('Admin123!');
     const userHash = await passwordHasher.hash('Password123!');
@@ -160,17 +166,131 @@ describe('App (e2e)', () => {
           return row;
         },
       };
+
+      const selectFields = (row: any, select: any) => {
+        if (!select) return { ...row };
+        const out: any = {};
+        for (const [k, v] of Object.entries(select)) {
+          if (v) out[k] = row[k];
+        }
+        return out;
+      };
+
+      const paymentRequestModel = {
+        create: async ({ data, select }: any) => {
+          if (paymentRequests.some((r) => r.idempotencyKey === data.idempotencyKey)) {
+            const { Prisma } = await import('@prisma/client');
+            throw new Prisma.PrismaClientKnownRequestError('dup', {
+              code: 'P2002',
+              clientVersion: 'test',
+              meta: { target: ['idempotency_key'] },
+            });
+          }
+          const now = new Date();
+          const row: PaymentRequestRow = {
+            id: `00000000-0000-4000-8000-${String(++idSeq).padStart(12, '0')}`,
+            userId: data.userId,
+            amount: BigInt(data.amount),
+            reference: data.reference,
+            description: data.description ?? null,
+            idempotencyKey: data.idempotencyKey,
+            status: data.status ?? 'PENDING',
+            attempts: data.attempts ?? 0,
+            failureType: data.failureType ?? null,
+            failureReason: data.failureReason ?? null,
+            nextRetryAt: data.nextRetryAt ?? null,
+            processingStartedAt: data.processingStartedAt ?? null,
+            completedAt: data.completedAt ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          paymentRequests.push(row);
+          return selectFields(row, select);
+        },
+        findUnique: async ({ where, select }: any) => {
+          const found = paymentRequests.find((r) =>
+            where.id ? r.id === where.id : r.idempotencyKey === where.idempotencyKey,
+          );
+          return found ? selectFields(found, select) : null;
+        },
+        findFirst: async ({ where, select }: any) => {
+          const found = paymentRequests.find((r) => {
+            if (where.id && r.id !== where.id) return false;
+            if (where.userId && r.userId !== where.userId) return false;
+            if (where.idempotencyKey && r.idempotencyKey !== where.idempotencyKey) return false;
+            return true;
+          });
+          return found ? selectFields(found, select) : null;
+        },
+        findMany: async ({ where, orderBy, select }: any) => {
+          let rows = [...paymentRequests];
+          if (where?.userId) rows = rows.filter((r) => r.userId === where.userId);
+          if (orderBy?.createdAt === 'desc') {
+            rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          }
+          return rows.map((r) => selectFields(r, select));
+        },
+      };
+
+      const paymentEventModel = {
+        create: async ({ data, select }: any) => {
+          const row: PaymentEventRow = {
+            id: `pe-${++idSeq}`,
+            paymentRequestId: data.paymentRequestId,
+            userId: data.userId,
+            type: data.type,
+            fromStatus: data.fromStatus ?? null,
+            toStatus: data.toStatus ?? null,
+            attempt: data.attempt ?? null,
+            metadata: data.metadata ?? null,
+            createdAt: new Date(),
+          };
+          paymentEvents.push(row);
+          return selectFields(row, select);
+        },
+      };
+
+      const outboxMessageModel = {
+        create: async ({ data, select }: any) => {
+          const now = new Date();
+          const row: OutboxRow = {
+            id: `ob-${++idSeq}`,
+            aggregateType: data.aggregateType,
+            aggregateId: data.aggregateId,
+            eventType: data.eventType,
+            payload: data.payload,
+            status: data.status ?? 'PENDING',
+            attempts: data.attempts ?? 0,
+            availableAt: data.availableAt ?? now,
+            lockedAt: data.lockedAt ?? null,
+            publishedAt: data.publishedAt ?? null,
+            lastError: data.lastError ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          outboxMessages.push(row);
+          return selectFields(row, select);
+        },
+      };
+
+      const txClient = {
+        user: userModel,
+        transaction: transactionModel,
+        paymentRequest: paymentRequestModel,
+        paymentEvent: paymentEventModel,
+        outboxMessage: outboxMessageModel,
+      };
+
       return {
         $connect: async () => undefined,
         $disconnect: async () => undefined,
         $queryRaw: async () => 1,
         onModuleInit: async () => undefined,
         onModuleDestroy: async () => undefined,
-        user: userModel,
-        transaction: transactionModel,
+        ...txClient,
         $transaction: async (arg: any) => {
           if (Array.isArray(arg)) return Promise.all(arg);
-          return arg({ user: userModel, transaction: transactionModel });
+          return arg(txClient);
         },
       };
     };
@@ -335,6 +455,107 @@ describe('App (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ amount: 100 })
       .expect(403);
+  });
+
+  it('POST /api/payments creates PENDING request with event and outbox row', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const response = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        amount: 25000,
+        reference: 'ORDER-1',
+        description: 'Test order',
+        idempotencyKey: 'idem-1',
+      })
+      .expect(201);
+
+    expect(response.body).toMatchObject({
+      userId: '00000000-0000-4000-8000-000000000002',
+      amount: '25000',
+      reference: 'ORDER-1',
+      description: 'Test order',
+      idempotencyKey: 'idem-1',
+      status: 'PENDING',
+      attempts: 0,
+    });
+    expect(paymentEvents.length).toBe(1);
+    expect(paymentEvents[0].type).toBe('CREATED');
+    expect(outboxMessages.length).toBe(1);
+    expect(outboxMessages[0].aggregateType).toBe('payment_request');
+    expect(outboxMessages[0].eventType).toBe('payment_request.created');
+  });
+
+  it('POST /api/payments replays same idempotency key without creating duplicates', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const payload = {
+      amount: 25000,
+      reference: 'ORDER-1',
+      description: 'Test order',
+      idempotencyKey: 'idem-dup',
+    };
+    const first = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send(payload)
+      .expect(201);
+    const second = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send(payload)
+      .expect(201);
+
+    expect(second.body.id).toBe(first.body.id);
+    expect(paymentRequests.length).toBe(1);
+    expect(paymentEvents.length).toBe(1);
+    expect(outboxMessages.length).toBe(1);
+  });
+
+  it('GET /api/payments lists own requests', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        amount: 1000,
+        reference: 'A',
+        idempotencyKey: 'idem-a',
+      })
+      .expect(201);
+
+    const response = await request(app.getHttpServer())
+      .get('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(response.body.items).toHaveLength(1);
+    expect(response.body.items[0].reference).toBe('A');
+  });
+
+  it('GET /api/payments/:id returns own request and 404 for unknown', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const created = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ amount: 1000, reference: 'A', idempotencyKey: 'idem-b' })
+      .expect(201);
+
+    const found = await request(app.getHttpServer())
+      .get(`/api/payments/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(found.body.id).toBe(created.body.id);
+
+    await request(app.getHttpServer())
+      .get('/api/payments/00000000-0000-4000-8000-999999999999')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404);
+  });
+
+  it('POST /api/payments rejects missing auth with 401', async () => {
+    await request(app.getHttpServer())
+      .post('/api/payments')
+      .send({ amount: 1000, reference: 'A', idempotencyKey: 'idem-z' })
+      .expect(401);
   });
 
   afterEach(async () => {
