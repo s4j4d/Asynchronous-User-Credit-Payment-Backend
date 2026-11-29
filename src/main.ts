@@ -27,7 +27,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Tops Task Payment API')
+    .setTitle('Credit Payment API')
     .setDescription(
       'Asynchronous user credit payment backend (NestJS, Postgres, Prisma, Redis, RabbitMQ).',
     )
