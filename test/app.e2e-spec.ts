@@ -233,9 +233,13 @@ describe('App (e2e)', () => {
         updateMany: async ({ where, data }: any) => {
           let rows = [...paymentRequests];
           if (where.status?.in) rows = rows.filter((r) => where.status.in.includes(r.status));
-          const updates = Object.entries(data ?? {}).map(([k, v]) => ({ k, v }));
-          rows = rows.map((r) => ({ ...r, ...Object.fromEntries(updates), updatedAt: new Date() }));
-          return { count: rows.length };
+          const updates = Object.entries(data ?? {}).map(([k, v]) => [k, v]);
+          const changed = rows.map((r) => ({ ...r, ...Object.fromEntries(updates), updatedAt: new Date() }));
+          changed.forEach((c) => {
+            const idx = paymentRequests.findIndex((r) => r.id === c.id);
+            if (idx >= 0) paymentRequests[idx] = c;
+          });
+          return { count: changed.length };
         },
       };
 
@@ -569,6 +573,120 @@ describe('App (e2e)', () => {
       .post('/api/payments')
       .send({ amount: 1000, reference: 'A', idempotencyKey: 'idem-z' })
       .expect(401);
+  });
+
+  it('POST /api/payments/:id/cancel lets owner cancel own PENDING request', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const created = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ amount: 1000, reference: 'C-1', idempotencyKey: 'idem-cancel-1' })
+      .expect(201);
+    const cancelled = await request(app.getHttpServer())
+      .post(`/api/payments/${created.body.id}/cancel`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    expect(cancelled.body.status).toBe('CANCELLED');
+  });
+
+  it('POST /api/payments/:id/cancel rejects non-owner with 403', async () => {
+    const aliceToken = await login('alice@tops.local', 'Password123!');
+    const created = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ amount: 1000, reference: 'C-2', idempotencyKey: 'idem-cancel-2' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({ email: 'bob@tops.local', password: 'Password123!' })
+      .expect(201);
+    const bobToken = await login('bob@tops.local', 'Password123!');
+    await request(app.getHttpServer())
+      .post(`/api/payments/${created.body.id}/cancel`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .expect(403);
+  });
+
+  it('POST /api/payments/:id/cancel rejects missing auth with 401 and unknown id with 404', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    await request(app.getHttpServer())
+      .post('/api/payments/00000000-0000-4000-8000-000000000001/cancel')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/api/payments/00000000-0000-4000-8000-000000000001/cancel')
+      .expect(401);
+  });
+
+  it('POST /api/payments/:id/retry rejects PENDING payment with 409 and missing auth with 401', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const created = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ amount: 1000, reference: 'R-1', idempotencyKey: 'idem-retry-1' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/payments/${created.body.id}/retry`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reason: 'test' })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post(`/api/payments/${created.body.id}/retry`)
+      .send({ reason: 'test' })
+      .expect(401);
+  });
+
+  it('GET /api/payments/admin/dlq returns 200 for admin and 403 for user', async () => {
+    const adminToken = await login('admin@tops.local', 'Admin123!');
+    await request(app.getHttpServer())
+      .get('/api/payments/admin/dlq')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const aliceToken = await login('alice@tops.local', 'Password123!');
+    await request(app.getHttpServer())
+      .get('/api/payments/admin/dlq')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(403);
+  });
+
+  it('GET /api/reports returns 200 for admin and 403 for user', async () => {
+    const adminToken = await login('admin@tops.local', 'Admin123!');
+    const res = await request(app.getHttpServer())
+      .get('/api/reports?scope=payment')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(res.body.scope).toBe('payment');
+    expect(typeof res.body.totalCount).toBe('number');
+    expect(typeof res.body.totalAmount).toBe('string');
+    const aliceToken = await login('alice@tops.local', 'Password123!');
+    await request(app.getHttpServer())
+      .get('/api/reports')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(403);
+  });
+
+  it('reconciliation: idempotent replay does not duplicate payment requests', async () => {
+    const token = await login('alice@tops.local', 'Password123!');
+    const payload = { amount: 5000, reference: 'REC-1', idempotencyKey: 'idem-rec-1' };
+    const first = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send(payload)
+      .expect(201);
+    const second = await request(app.getHttpServer())
+      .post('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .send(payload)
+      .expect(201);
+    expect(second.body.id).toBe(first.body.id);
+    const list = await request(app.getHttpServer())
+      .get('/api/payments')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const matching = list.body.items.filter(
+      (item: { id: string }) => item.id === first.body.id,
+    );
+    expect(matching).toHaveLength(1);
   });
 
   afterEach(async () => {
