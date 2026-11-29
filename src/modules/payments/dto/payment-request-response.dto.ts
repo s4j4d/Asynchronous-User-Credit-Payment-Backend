@@ -1,4 +1,23 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { z } from 'zod';
+
+export const PaymentRequestSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  amount: z.string(),
+  reference: z.string(),
+  description: z.string().nullable(),
+  idempotencyKey: z.string(),
+  status: z.string(),
+  attempts: z.number(),
+  failureType: z.string().nullable(),
+  failureReason: z.string().nullable(),
+  nextRetryAt: z.date().nullable(),
+  processingStartedAt: z.date().nullable(),
+  completedAt: z.date().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
 
 export class PaymentRequestDto {
   @ApiProperty({ description: 'Payment request UUID.' })
@@ -61,3 +80,5 @@ export class PaymentRequestDto {
   @ApiProperty({ description: 'Last update time (ISO).' })
   updatedAt!: Date;
 }
+
+export type PaymentRequestDtoType = z.infer<typeof PaymentRequestSchema>;

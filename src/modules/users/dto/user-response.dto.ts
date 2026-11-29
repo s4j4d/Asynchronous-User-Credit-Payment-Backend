@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { z } from 'zod';
 import { UserRole } from '@prisma/client';
+
+export const UserResponseSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  role: z.nativeEnum(UserRole),
+  balance: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
 
 export class UserResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -23,3 +33,5 @@ export class UserResponseDto {
   @ApiProperty({ type: String, format: 'date-time' })
   updatedAt!: Date;
 }
+
+export type UserResponseDtoType = z.infer<typeof UserResponseSchema>;

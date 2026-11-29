@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { UserRole } from '@prisma/client';
+import { ReportScopeSchema } from './report-scope.ts';
 
 export const AdminReportQuerySchema = z.object({
-  scope: z.enum(['payment', 'user', 'balance'] as const).optional(),
+  scope: ReportScopeSchema.optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   role: z.nativeEnum(UserRole).optional(),

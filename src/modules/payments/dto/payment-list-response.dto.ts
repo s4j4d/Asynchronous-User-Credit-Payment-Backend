@@ -1,9 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { z } from 'zod';
-import { PaymentRequestDto } from './payment-request-response.dto.ts';
+import { PaymentRequestDto, PaymentRequestSchema } from './payment-request-response.dto.ts';
 
 export const PaymentListResponseSchema = z.object({
-  items: z.array(z.custom<PaymentRequestDto>((val) => val !== null && val !== undefined)),
+  items: z.array(PaymentRequestSchema),
 });
 
 export class PaymentListResponseDto {
