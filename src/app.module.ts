@@ -19,6 +19,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { OutboxModule } from './modules/outbox/outbox.module.js';
 // Ensure AuthenticationTypes augmentation is loaded.
 import './common/types/auth.types.js';
 
@@ -46,6 +47,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     UsersModule,
     PaymentsModule,
+    OutboxModule,
   ],
   controllers: [AppController],
   providers: [AppService],

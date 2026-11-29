@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { OutboxPublisherService } from './modules/outbox/outbox.service.js';
 
 async function bootstrapWorker() {
   const app = await NestFactory.createApplicationContext(AppModule, {
@@ -8,7 +9,9 @@ async function bootstrapWorker() {
   });
 
   app.enableShutdownHooks();
-  Logger.log('Worker process started (skeleton)', 'WorkerBootstrap');
+  // Outbox publisher starts via onModuleInit; get it to ensure instantiation/logs.
+  app.get(OutboxPublisherService);
+  Logger.log('Worker process started (outbox publisher active)', 'WorkerBootstrap');
 
   const shutdown = async (signal: string) => {
     Logger.log(`Received ${signal}, shutting down worker`, 'WorkerBootstrap');
