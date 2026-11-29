@@ -36,8 +36,5 @@ ENV NODE_ENV=production
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
-
 # Run migrations, then start the API (APP_MODE=worker runs the worker)
 CMD ["sh", "-c", "npx prisma migrate deploy && if [ \"${APP_MODE:-api}\" = \"worker\" ]; then node dist/worker.js; else node dist/main; fi"]
