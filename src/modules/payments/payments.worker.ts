@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  OutboxStatus,
   PaymentEventType,
   PaymentFailureType,
   PaymentRequestStatus,
@@ -9,7 +10,7 @@ import {
 import type { ConsumeMessage } from 'amqplib';
 import { PrismaService } from '../../common/db/prisma.service.js';
 import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.js';
-import { PAYMENTS_QUEUE } from '../outbox/outbox.constants.js';
+import { OUTBOX_EVENT, PAYMENTS_QUEUE } from '../outbox/outbox.constants.js';
 
 type ProcessEnvelope = {
   aggregateType?: string;
@@ -60,7 +61,9 @@ export class PaymentsWorkerService {
       });
     }, reaperIntervalMs);
     this.reaperTimer.unref?.();
-    this.logger.log(`Payments reaper started (interval=${reaperIntervalMs}ms)`);
+    // Schedule automatic next-retry delivery for PENDING payments whose nextRetryAt is due.
+    await this.scheduleDueRetries();
+    this.logger.log(`Payments worker started (outbox publisher + payments consumer active)`);
   }
 
   async stop(): Promise<void> {
@@ -594,6 +597,110 @@ export class PaymentsWorkerService {
     } finally {
       this.reaping = false;
     }
+  }
+
+  /**
+   * Retry scheduler: find PENDING payments whose nextRetryAt is due and re-publish them
+   * to the PROCESS queue via a fresh outbox row (transactional, at-least-once). This is
+   * the automatic counterpart to manual admin retry (POST /api/payments/:id/retry).
+   */
+  async scheduleDueRetries(): Promise<number> {
+    const now = new Date();
+    const due = await this.prisma.paymentRequest.findMany({
+      where: {
+        status: PaymentRequestStatus.PENDING,
+        nextRetryAt: { lte: now },
+      },
+      select: {
+        id: true,
+        userId: true,
+        amount: true,
+        reference: true,
+        description: true,
+        idempotencyKey: true,
+        status: true,
+        attempts: true,
+        createdAt: true,
+      },
+      take: 100,
+      orderBy: { nextRetryAt: 'asc' },
+    });
+
+    let requeued = 0;
+    for (const row of due) {
+      const did = await this.requeueOne(row);
+      if (did) requeued += 1;
+    }
+    if (requeued > 0) {
+      this.logger.log(`Retry scheduler requeued ${requeued} due payment(s)`);
+    }
+    return requeued;
+  }
+
+  private async requeueOne(row: {
+    id: string;
+    userId: string;
+    amount: bigint;
+    reference: string;
+    description: string | null;
+    idempotencyKey: string;
+    status: PaymentRequestStatus;
+    attempts: number;
+    createdAt: Date;
+  }): Promise<boolean> {
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.paymentRequest.updateMany({
+        where: {
+          id: row.id,
+          status: PaymentRequestStatus.PENDING,
+          nextRetryAt: { lte: now },
+        },
+        data: {
+          status: PaymentRequestStatus.QUEUED,
+          nextRetryAt: null,
+        },
+      });
+      if (claimed.count !== 1) return false;
+
+      await tx.outboxMessage.create({
+        data: {
+          aggregateType: 'payment_request',
+          aggregateId: row.id,
+          eventType: OUTBOX_EVENT.PAYMENT_REQUEST_CREATED,
+          payload: {
+            id: row.id,
+            userId: row.userId,
+            amount: row.amount.toString(),
+            reference: row.reference,
+            description: row.description ?? null,
+            idempotencyKey: row.idempotencyKey,
+            status: row.status,
+            attempts: row.attempts,
+            createdAt: row.createdAt.toISOString(),
+          },
+          status: OutboxStatus.PENDING,
+        },
+      });
+
+      await tx.paymentEvent.create({
+        data: {
+          paymentRequestId: row.id,
+          userId: row.userId,
+          type: PaymentEventType.RETRY_TRIGGERED,
+          fromStatus: PaymentRequestStatus.PENDING,
+          toStatus: PaymentRequestStatus.QUEUED,
+          attempt: row.attempts,
+          metadata: {
+            automatic: true,
+            reason: 'NEXT_RETRY_DUE',
+            scheduledFor: now.toISOString(),
+          },
+        },
+      });
+
+      return true;
+    });
   }
 
   private async reapOne(

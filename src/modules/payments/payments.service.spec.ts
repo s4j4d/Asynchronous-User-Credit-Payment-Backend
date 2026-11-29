@@ -1,5 +1,10 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PaymentEventType, PaymentRequestStatus, UserRole } from '@prisma/client';
+import {
+  PaymentEventType,
+  PaymentFailureType,
+  PaymentRequestStatus,
+  UserRole,
+} from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { PaymentsService } from './payments.service.js';
@@ -46,6 +51,24 @@ describe('PaymentsService', () => {
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   };
 
+  const config = {
+    get: vi.fn((key: string, def?: any) => {
+      const map: Record<string, any> = {
+        FAILURE_FAIL_TOKEN: 'FAIL',
+        FAILURE_FLAKY_TOKEN: 'FLAKY',
+        FAILURE_RANDOM_BASE: 0,
+        FAILURE_RANDOM_CAP: 0,
+        FAILURE_RANDOM_AMOUNT_DIVISOR: 100000,
+        PAYMENT_MAX_ATTEMPTS: 4,
+        PAYMENT_RETRY_BACKOFF_MS: '5000,30000,120000',
+        PAYMENT_RETRY_JITTER_RATIO: 0,
+        PROCESSING_TIMEOUT_MS: 120000,
+        PAYMENT_REAPER_INTERVAL_MS: 30000,
+      };
+      return map[key] ?? def;
+    }),
+  };
+
   beforeEach(() => {
     tx = {
       paymentRequest: {
@@ -63,8 +86,9 @@ describe('PaymentsService', () => {
         findFirst: vi.fn(),
         findMany: vi.fn(),
       },
+      outboxMessage: { findMany: vi.fn() },
     };
-    service = new PaymentsService(prisma as any);
+    service = new PaymentsService(prisma as any, config as any);
   });
 
   it('creates payment request, event, and outbox row atomically', async () => {
@@ -265,6 +289,140 @@ describe('PaymentsService', () => {
     it('throws NotFound when request does not exist', async () => {
       prisma.paymentRequest.findUnique.mockResolvedValue(null);
       await expect(service.cancel('missing', actorUser as any)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('manualRetry', () => {
+    const actorAdmin = { id: 'admin-1', email: 'a@t.local', role: UserRole.ADMIN };
+
+    const failedTechnicalRow = {
+      ...row,
+      status: PaymentRequestStatus.FAILED,
+      failureType: PaymentFailureType.TECHNICAL,
+      attempts: 1,
+      failureReason: 'FLAKY',
+      nextRetryAt: null,
+      completedAt: new Date('2026-01-01T02:00:00.000Z'),
+    };
+
+    it('retries FAILED TECHNICAL back to PENDING with nextRetryAt and RETRY_TRIGGERED event', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue(failedTechnicalRow);
+      tx.paymentRequest.updateMany.mockResolvedValue({ count: 1 });
+      tx.paymentRequest.findUnique.mockResolvedValue({
+        ...failedTechnicalRow,
+        status: PaymentRequestStatus.PENDING,
+        nextRetryAt: new Date('2026-01-01T03:00:00.000Z'),
+      });
+
+      const result = await service.manualRetry('pr-1', actorAdmin as any, 'operator_retry');
+
+      expect(result.status).toBe(PaymentRequestStatus.PENDING);
+      expect(tx.paymentRequest.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'pr-1', status: { in: [PaymentRequestStatus.FAILED] } },
+          data: expect.objectContaining({
+            status: PaymentRequestStatus.PENDING,
+            failureType: null,
+            failureReason: null,
+          }),
+        }),
+      );
+      expect(tx.paymentEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type: PaymentEventType.RETRY_TRIGGERED,
+            fromStatus: PaymentRequestStatus.FAILED,
+            toStatus: PaymentRequestStatus.PENDING,
+          }),
+        }),
+      );
+    });
+
+    it('rejects retrying SUCCEEDED request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.SUCCEEDED });
+      await expect(service.manualRetry('pr-1', actorAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects retrying CANCELLED request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.CANCELLED });
+      await expect(service.manualRetry('pr-1', actorAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects retrying PENDING request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.PENDING });
+      await expect(service.manualRetry('pr-1', actorAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects retrying PROCESSING request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.PROCESSING });
+      await expect(service.manualRetry('pr-1', actorAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects retrying FAILED BUSINESS failure', async () => {
+      const failedBusinessRow = {
+        ...row,
+        status: PaymentRequestStatus.FAILED,
+        failureType: PaymentFailureType.BUSINESS,
+        failureReason: 'INSUFFICIENT_BALANCE',
+        attempts: 1,
+      };
+      prisma.paymentRequest.findUnique.mockResolvedValue(failedBusinessRow);
+      await expect(service.manualRetry('pr-1', actorAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects retry by non-owner non-admin', async () => {
+      const actorUser = { id: 'user-2', email: 'u2@t.local', role: UserRole.USER };
+      const failedByOther = { ...failedTechnicalRow, userId: 'user-1' };
+      prisma.paymentRequest.findUnique.mockResolvedValue(failedByOther);
+      await expect(service.manualRetry('pr-1', actorUser as any)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('returns NotFound when request missing', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue(null);
+      await expect(service.manualRetry('missing', actorAdmin as any)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('listDlq', () => {
+    it('lists FAILED payments joined with FAILED outbox rows', async () => {
+      prisma.paymentRequest.findMany.mockResolvedValue([
+        { ...row, status: PaymentRequestStatus.FAILED, failureType: PaymentFailureType.TECHNICAL, attempts: 2 },
+      ]);
+      prisma.outboxMessage.findMany.mockResolvedValue([
+        {
+          id: 'om-1',
+          aggregateId: row.id,
+          attempts: 3,
+          lastError: 'rmq down',
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const result = await service.listDlq(10);
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].status).toBe(PaymentRequestStatus.FAILED);
+      expect(result.items[0].outboxMessageId).toBe('om-1');
+      expect(result.items[0].lastError).toBe('rmq down');
+    });
+
+    it('includes outbox-only entries not tied to a payment', async () => {
+      prisma.paymentRequest.findMany.mockResolvedValue([]);
+      prisma.outboxMessage.findMany.mockResolvedValue([
+        {
+          id: 'om-2',
+          aggregateId: 'no-such-payment',
+          attempts: 1,
+          lastError: 'publish failed',
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const result = await service.listDlq(10);
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].status).toBe('OUTBOX_FAILED');
+      expect(result.items[0].outboxMessageId).toBe('om-2');
     });
   });
 

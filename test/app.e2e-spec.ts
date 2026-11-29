@@ -230,6 +230,13 @@ describe('App (e2e)', () => {
           }
           return rows.map((r) => selectFields(r, select));
         },
+        updateMany: async ({ where, data }: any) => {
+          let rows = [...paymentRequests];
+          if (where.status?.in) rows = rows.filter((r) => where.status.in.includes(r.status));
+          const updates = Object.entries(data ?? {}).map(([k, v]) => ({ k, v }));
+          rows = rows.map((r) => ({ ...r, ...Object.fromEntries(updates), updatedAt: new Date() }));
+          return { count: rows.length };
+        },
       };
 
       const paymentEventModel = {
@@ -270,6 +277,12 @@ describe('App (e2e)', () => {
           };
           outboxMessages.push(row);
           return selectFields(row, select);
+        },
+        findMany: async ({ where, take }: any) => {
+          let rows = [...outboxMessages];
+          if (where?.aggregateType) rows = rows.filter((r) => r.aggregateType === where.aggregateType);
+          if (where?.status) rows = rows.filter((r) => r.status === where.status);
+          return rows.slice(0, take ?? 100);
         },
       };
 

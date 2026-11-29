@@ -5,8 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
+  OutboxStatus,
   PaymentEventType,
+  PaymentFailureType,
   PaymentRequestStatus,
   UserRole,
 } from '@prisma/client';
@@ -16,8 +19,12 @@ import {
   isUniqueConstraintError,
 } from '../../common/db/db-constraints.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import type { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
+import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
 import type { PaymentRequestDto } from './dto/payment-request-response.dto.js';
+import {
+  PaymentDlqEntryDto,
+  PaymentDlqListResponseDto,
+} from './dto/payment-retry.dto.js';
 
 type PaymentRequestRow = {
   id: string;
@@ -77,7 +84,10 @@ const REQUEST_SELECT = {
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
 
   async submit(
     userId: string,
@@ -298,5 +308,216 @@ export class PaymentsService {
     }
 
     return toPaymentResponse(updated.row);
+  }
+
+  private computeNextRetryAt(attempt: number): Date | null {
+    const maxAttempts = this.config.get<number>('PAYMENT_MAX_ATTEMPTS', 4);
+    if (attempt >= maxAttempts) return null;
+    const raw = this.config.get<string>(
+      'PAYMENT_RETRY_BACKOFF_MS',
+      '5000,30000,120000',
+    );
+    const jitterRatio = this.config.get<number>('PAYMENT_RETRY_JITTER_RATIO', 0.2);
+    const backoffs = raw
+      .split(',')
+      .map((v) => Number.parseInt(v.trim(), 10))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    const idx = Math.max(0, Math.min(attempt - 1, backoffs.length - 1));
+    const base = backoffs[idx] ?? 5000;
+    const jitter = base * jitterRatio * (Math.random() * 2 - 1);
+    return new Date(Date.now() + Math.max(0, Math.round(base + jitter)));
+  }
+
+  /**
+   * Admin manual retry: requeue a FAILED (TECHNICAL) payment back to PENDING with a fresh
+   * nextRetryAt and RETRY_TRIGGERED event. BUSINESS failures and terminal SUCCEEDED/CANCELLED
+   * cannot be retried; non-admin/non-owner callers are rejected.
+   */
+  async manualRetry(
+    id: string,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ): Promise<PaymentRequestDto> {
+    const existing = await this.prisma.paymentRequest.findUnique({
+      where: { id },
+      select: REQUEST_SELECT,
+    });
+    if (!existing) {
+      throw new NotFoundException('Payment request not found');
+    }
+
+    const isOwner = existing.userId === actor.id;
+    const isAdmin = actor.role === UserRole.ADMIN;
+    if (!isOwner && !isAdmin) {
+      throw new ForbiddenException("Cannot retry another user's payment request");
+    }
+
+    if (existing.status === PaymentRequestStatus.SUCCEEDED) {
+      throw new ConflictException('Cannot retry a SUCCEEDED payment request');
+    }
+    if (existing.status === PaymentRequestStatus.CANCELLED) {
+      throw new ConflictException('Cannot retry a CANCELLED payment request');
+    }
+    if (existing.status === PaymentRequestStatus.PENDING || existing.status === PaymentRequestStatus.QUEUED) {
+      throw new ConflictException(
+        `Payment request is already ${existing.status.toLowerCase()}; no retry needed`,
+      );
+    }
+    if (existing.status === PaymentRequestStatus.PROCESSING) {
+      throw new ConflictException('Cannot retry a PROCESSING payment request; wait for settlement or reaper');
+    }
+    if (
+      existing.status === PaymentRequestStatus.FAILED &&
+      existing.failureType !== PaymentFailureType.TECHNICAL
+    ) {
+      throw new ConflictException(
+        `Cannot retry a ${existing.failureType?.toLowerCase() ?? 'business'} failure; only TECHNICAL failures are retryable`,
+      );
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.paymentRequest.updateMany({
+        where: {
+          id,
+          status: { in: [PaymentRequestStatus.FAILED] },
+        },
+        data: {
+          status: PaymentRequestStatus.PENDING,
+          failureType: null,
+          failureReason: null,
+          processingStartedAt: null,
+          completedAt: null,
+          nextRetryAt: this.computeNextRetryAt(existing.attempts) ?? now,
+        },
+      });
+
+      if (result.count !== 1) {
+        const current = await tx.paymentRequest.findUnique({
+          where: { id },
+          select: REQUEST_SELECT,
+        });
+        if (!current) throw new NotFoundException('Payment request not found');
+        return { row: current, changed: false };
+      }
+
+      const row = await tx.paymentRequest.findUnique({
+        where: { id },
+        select: REQUEST_SELECT,
+      });
+      if (!row) throw new NotFoundException('Payment request not found');
+
+      await tx.paymentEvent.create({
+        data: {
+          paymentRequestId: id,
+          userId: existing.userId,
+          type: PaymentEventType.RETRY_TRIGGERED,
+          fromStatus: PaymentRequestStatus.FAILED,
+          toStatus: PaymentRequestStatus.PENDING,
+          attempt: existing.attempts,
+          metadata: {
+            manual: true,
+            retriedBy: actor.id,
+            retriedByRole: actor.role,
+            reason: reason ?? 'admin_manual_retry',
+          },
+        },
+      });
+
+      return { row, changed: true };
+    });
+
+    if (!updated.changed) {
+      if (updated.row.status === PaymentRequestStatus.PENDING || updated.row.status === PaymentRequestStatus.QUEUED) {
+        return toPaymentResponse(updated.row);
+      }
+      throw new ConflictException(
+        `Cannot retry payment in status ${updated.row.status.toLowerCase()}`,
+      );
+    }
+
+    return toPaymentResponse(updated.row);
+  }
+
+  /**
+   * Admin DLQ listing: FAILED payments joined with their FAILED outbox rows (if any),
+   * so operators can see terminal failures and outbox publish failures in one place.
+   */
+  async listDlq(limit = 100): Promise<PaymentDlqListResponseDto> {
+    const take = Math.min(Math.max(1, limit), 200);
+    const failedOutbox = await this.prisma.outboxMessage.findMany({
+      where: { status: OutboxStatus.FAILED },
+      orderBy: { updatedAt: 'desc' },
+      take,
+      select: {
+        id: true,
+        aggregateId: true,
+        attempts: true,
+        lastError: true,
+        updatedAt: true,
+      },
+    });
+
+    const failedPayments = await this.prisma.paymentRequest.findMany({
+      where: { status: PaymentRequestStatus.FAILED },
+      orderBy: { completedAt: 'desc' },
+      take,
+      select: REQUEST_SELECT,
+    });
+
+    const outboxByPayment = new Map(
+      failedOutbox
+        .filter((o) => o.aggregateId)
+        .map((o) => [o.aggregateId, o]),
+    );
+
+    const paymentItems: PaymentDlqEntryDto[] = failedPayments.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      amount: row.amount.toString(),
+      reference: row.reference,
+      status: row.status,
+      attempts: row.attempts,
+      failureType: row.failureType ?? null,
+      failureReason: row.failureReason ?? null,
+      nextRetryAt: row.nextRetryAt ?? null,
+      requeuedAt: null,
+      outboxMessageId: null,
+      outboxAttempts: null,
+      lastError: null,
+      failedAt: row.completedAt ?? null,
+    }));
+
+    const paymentById = new Map(paymentItems.map((p) => [p.id, p]));
+    const outboxOnlyItems: PaymentDlqEntryDto[] = failedOutbox
+      .filter((o) => !paymentById.has(o.aggregateId))
+      .map((o) => ({
+        id: o.aggregateId,
+        userId: '',
+        amount: '0',
+        reference: '',
+        status: 'OUTBOX_FAILED',
+        attempts: 0,
+        failureType: null,
+        failureReason: null,
+        nextRetryAt: null,
+        requeuedAt: null,
+        outboxMessageId: o.id,
+        outboxAttempts: o.attempts,
+        lastError: o.lastError,
+        failedAt: o.updatedAt ?? null,
+      }));
+
+    const items = [...paymentItems, ...outboxOnlyItems];
+    for (const item of paymentItems) {
+      const ob = outboxByPayment.get(item.id);
+      if (ob) {
+        item.outboxMessageId = ob.id;
+        item.outboxAttempts = ob.attempts;
+        item.lastError = ob.lastError;
+      }
+    }
+
+    return { items };
   }
 }

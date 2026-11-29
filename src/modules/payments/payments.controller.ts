@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -20,10 +21,15 @@ import {
 import { Can } from '@nestjs/authorization';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { AdminPolicy } from '../auth/policies/admin.policy.js';
 import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.js';
 import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
 import { PaymentListResponseDto } from './dto/payment-list-response.dto.js';
 import { PaymentRequestDto } from './dto/payment-request-response.dto.js';
+import {
+  PaymentDlqListResponseDto,
+  RetryPaymentDto,
+} from './dto/payment-retry.dto.js';
 import { PaymentsService } from './payments.service.js';
 
 @ApiTags('payments')
@@ -97,5 +103,43 @@ export class PaymentsController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ): Promise<PaymentRequestDto> {
     return this.paymentsService.cancel(id, user);
+  }
+
+  @Post(':id/retry')
+  @Can(AuthenticatedUserPolicy, 'access')
+  @ApiOperation({
+    summary: 'Manually retry a FAILED payment request',
+    description:
+      'Requeues a FAILED (TECHNICAL) payment back to PENDING with a fresh nextRetryAt and RETRY_TRIGGERED event. BUSINESS failures, SUCCEEDED, CANCELLED, PENDING/QUEUED, and PROCESSING cannot be retried. Owner or admin only.',
+  })
+  @ApiOkResponse({ type: PaymentRequestDto })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Not allowed to retry this request' })
+  @ApiNotFoundResponse({ description: 'Payment request not found' })
+  @ApiConflictResponse({ description: 'Request is in a non-retriable state' })
+  retry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: RetryPaymentDto,
+  ): Promise<PaymentRequestDto> {
+    return this.paymentsService.manualRetry(id, user, dto.reason);
+  }
+
+  @Get('admin/dlq')
+  @Can(AdminPolicy, 'administer')
+  @ApiOperation({
+    summary: 'List dead-letter queue entries (admin only)',
+    description:
+      'Returns FAILED payments and FAILED outbox messages for operator inspection.',
+  })
+  @ApiOkResponse({ type: PaymentDlqListResponseDto })
+  @ApiForbiddenResponse({ description: 'Admin role required' })
+  listDlq(
+    @Query('limit') limit?: string,
+  ): Promise<PaymentDlqListResponseDto> {
+    const parsed = limit ? Number.parseInt(limit, 10) : undefined;
+    return this.paymentsService.listDlq(
+      Number.isFinite(parsed) && parsed! > 0 ? parsed! : undefined,
+    );
   }
 }
