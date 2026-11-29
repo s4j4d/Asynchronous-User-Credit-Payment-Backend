@@ -1,28 +1,11 @@
-import {
-  IsDateString,
-  IsEnum,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { z } from 'zod';
 import { UserRole } from '@prisma/client';
-import type { ReportScope } from './report-scope.ts';
 
-export class AdminReportQueryDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  scope?: ReportScope;
+export const AdminReportQuerySchema = z.object({
+  scope: z.enum(['payment', 'user', 'balance'] as const).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  role: z.nativeEnum(UserRole).optional(),
+});
 
-  @IsOptional()
-  @IsDateString()
-  from?: string;
-
-  @IsOptional()
-  @IsDateString()
-  to?: string;
-
-  @IsOptional()
-  @IsEnum(UserRole)
-  role?: UserRole;
-}
+export type AdminReportQueryDto = z.infer<typeof AdminReportQuerySchema>;

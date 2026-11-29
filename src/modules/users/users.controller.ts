@@ -22,11 +22,13 @@ import { Can } from '@nestjs/authorization';
 import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
 import { AdminPolicy } from '../auth/policies/admin.policy.ts';
 import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.ts';
-import { CreditUserDto } from './dto/credit-user.dto.ts';
-import { ListUsersQueryDto } from './dto/list-users-query.dto.ts';
+import { CreditUserSchema } from './dto/credit-user.dto.ts';
+import { ListUsersQuerySchema } from './dto/list-users-query.dto.ts';
 import { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.ts';
 import { UserResponseDto } from './dto/user-response.dto.ts';
 import { UsersService } from './users.service.ts';
+import type { CreditUserDto } from './dto/credit-user.dto.ts';
+import type { ListUsersQueryDto } from './dto/list-users-query.dto.ts';
 
 @ApiTags('users')
 @ApiBearerAuth()
@@ -48,7 +50,7 @@ export class UsersController {
   @ApiOperation({ summary: 'List users with balances (admin only)' })
   @ApiOkResponse({ type: PaginatedUsersResponseDto })
   @ApiForbiddenResponse({ description: 'Admin role required' })
-  listUsers(@Query() query: ListUsersQueryDto): Promise<PaginatedUsersResponseDto> {
+  listUsers(@Query({ schema: ListUsersQuerySchema }) query: ListUsersQueryDto): Promise<PaginatedUsersResponseDto> {
     return this.usersService.listUsers(query);
   }
 
@@ -72,7 +74,7 @@ export class UsersController {
   @ApiForbiddenResponse({ description: 'Admin role required' })
   creditUser(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: CreditUserDto,
+    @Body({ schema: CreditUserSchema }) dto: CreditUserDto,
   ): Promise<UserResponseDto> {
     return this.usersService.creditUser(id, dto);
   }

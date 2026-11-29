@@ -1,4 +1,4 @@
-import { Logger, ValidationPipe, VersioningType } from '@nestjs/common';
+import { Logger, StandardSchemaValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -21,11 +21,8 @@ async function bootstrap() {
     defaultVersion: '1',
   });
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
+    new StandardSchemaValidationPipe({
       transform: true,
-      transformOptions: { enableImplicitConversion: true },
     }),
   );
   app.enableShutdownHooks();

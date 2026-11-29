@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserRole } from '@prisma/client';
 import request from 'supertest';
@@ -340,11 +340,8 @@ describe('App (e2e)', () => {
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api', { exclude: ['health', 'health/(.*)'] });
     app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
+      new StandardSchemaValidationPipe({
         transform: true,
-        transformOptions: { enableImplicitConversion: true },
       }),
     );
     await app.init();

@@ -16,8 +16,10 @@ import {
 import { Public } from '@nestjs/authentication';
 import { AuthService } from './auth.service.ts';
 import { AuthResponseDto } from './dto/auth-response.dto.ts';
-import { LoginDto } from './dto/login.dto.ts';
-import { RegisterDto } from './dto/register.dto.ts';
+import { LoginSchema } from './dto/login.dto.ts';
+import { RegisterSchema } from './dto/register.dto.ts';
+import type { LoginDto } from './dto/login.dto.ts';
+import type { RegisterDto } from './dto/register.dto.ts';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -29,7 +31,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a new user account' })
   @ApiCreatedResponse({ type: AuthResponseDto })
   @ApiConflictResponse({ description: 'Email is already registered' })
-  register(@Body() dto: RegisterDto): Promise<AuthResponseDto> {
+  register(@Body({ schema: RegisterSchema }) dto: RegisterDto): Promise<AuthResponseDto> {
     return this.authService.register(dto);
   }
 
@@ -39,7 +41,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Login with email and password' })
   @ApiOkResponse({ type: AuthResponseDto })
   @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
-  login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
+  login(@Body({ schema: LoginSchema }) dto: LoginDto): Promise<AuthResponseDto> {
     return this.authService.login(dto);
   }
 

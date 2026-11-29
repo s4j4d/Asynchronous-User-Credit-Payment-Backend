@@ -1,15 +1,8 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { z } from 'zod';
 
-export class RegisterDto {
-  @ApiProperty({ example: 'user@example.com' })
-  @IsEmail()
-  @MaxLength(320)
-  email!: string;
+export const RegisterSchema = z.object({
+  email: z.string().email().max(320),
+  password: z.string().min(8).max(128),
+});
 
-  @ApiProperty({ example: 'StrongPassword123!', minLength: 8, maxLength: 128 })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(128)
-  password!: string;
-}
+export type RegisterDto = z.infer<typeof RegisterSchema>;

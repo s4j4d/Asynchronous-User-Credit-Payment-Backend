@@ -26,13 +26,15 @@ import { AdminPolicy } from '../auth/policies/admin.policy.ts';
 import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.ts';
 import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
 import { Throttle } from '../../common/decorators/throttle.decorator.ts';
-import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.ts';
+import { CreatePaymentRequestSchema } from './dto/create-payment-request.dto.ts';
 import { PaymentListResponseDto } from './dto/payment-list-response.dto.ts';
+import type { CreatePaymentRequestDto } from './dto/create-payment-request.dto.ts';
 import { PaymentRequestDto } from './dto/payment-request-response.dto.ts';
 import {
   PaymentDlqListResponseDto,
-  RetryPaymentDto,
+  RetryPaymentSchema,
 } from './dto/payment-retry.dto.ts';
+import type { RetryPaymentDto } from './dto/payment-retry.dto.ts';
 import { PaymentsService } from './payments.service.ts';
 
 @ApiTags('payments')
@@ -58,7 +60,7 @@ export class PaymentsController {
   @ApiForbiddenResponse({ description: 'Authenticated user required' })
   async submit(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreatePaymentRequestDto,
+    @Body({ schema: CreatePaymentRequestSchema }) dto: CreatePaymentRequestDto,
   ): Promise<PaymentRequestDto> {
     const { request } = await this.paymentsService.submit(user.id, dto);
     return request;
@@ -125,7 +127,7 @@ export class PaymentsController {
   retry(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: RetryPaymentDto,
+    @Body({ schema: RetryPaymentSchema }) dto: RetryPaymentDto,
   ): Promise<PaymentRequestDto> {
     return this.paymentsService.manualRetry(id, user, dto.reason);
   }

@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
+ARG NODE_VERSION=22.22
+
 # ── Build stage ──────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:${NODE_VERSION}-alpine AS builder
 
 WORKDIR /app
 
@@ -15,7 +17,7 @@ RUN npx prisma generate
 RUN npm run build
 
 # ── Runtime stage ────────────────────────────────────────────
-FROM node:20-alpine
+FROM node:${NODE_VERSION}-alpine
 
 WORKDIR /app
 

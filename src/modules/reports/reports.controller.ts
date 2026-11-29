@@ -22,6 +22,7 @@ import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
 import { Throttle } from '../../common/decorators/throttle.decorator.ts';
 import { Cached } from '../../common/decorators/cache.decorator.ts';
 import { ReportsService } from './reports.service.ts';
+import { AdminReportQuerySchema } from './dto/admin-report-query.dto.ts';
 import type { AdminReportQueryDto } from './dto/admin-report-query.dto.ts';
 import { AdminReportResponseDto } from './dto/admin-report-response.dto.ts';
 
@@ -47,7 +48,7 @@ export class ReportsController {
   @ApiForbiddenResponse({ description: 'Admin role required' })
   async adminReport(
     @CurrentUser() _user: AuthenticatedUser,
-    @Query() query: AdminReportQueryDto,
+    @Query({ schema: AdminReportQuerySchema }) query: AdminReportQueryDto,
   ): Promise<AdminReportResponseDto> {
     return this.reportsService.adminReport(query);
   }
