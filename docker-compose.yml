@@ -73,6 +73,30 @@ services:
     ports:
       - '${API_PORT:-3000}:3000'
 
+  worker:
+    build: .
+    container_name: credit-payment-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-guest}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-guest}
+      PORT: 3000
+      APP_MODE: worker
+    # Migrations are deployed by the api service; worker just runs the consumer.
+    command: ["sh", "-c", "npx prisma generate && node dist/worker.js"]
+
 volumes:
   postgres_data:
   redis_data:
