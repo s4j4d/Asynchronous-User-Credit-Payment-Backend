@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -77,5 +78,24 @@ export class PaymentsController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ): Promise<PaymentRequestDto> {
     return this.paymentsService.getByIdForUser(user.id, id);
+  }
+
+  @Post(':id/cancel')
+  @Can(AuthenticatedUserPolicy, 'access')
+  @ApiOperation({
+    summary: 'Cancel a payment request',
+    description:
+      'User can cancel own PENDING/QUEUED request. Admin can cancel any PENDING/QUEUED request. SUCCEEDED/FAILED/PROCESSING cannot be cancelled by this endpoint.',
+  })
+  @ApiOkResponse({ type: PaymentRequestDto })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Not allowed to cancel this request' })
+  @ApiNotFoundResponse({ description: 'Payment request not found' })
+  @ApiConflictResponse({ description: 'Request is in a non-cancellable state' })
+  cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<PaymentRequestDto> {
+    return this.paymentsService.cancel(id, user);
   }
 }

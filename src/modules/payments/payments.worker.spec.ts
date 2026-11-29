@@ -35,6 +35,7 @@ describe('PaymentsWorkerService', () => {
     tx = {
       paymentRequest: {
         findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({}),
       },
@@ -48,7 +49,7 @@ describe('PaymentsWorkerService', () => {
         findUnique: vi.fn().mockResolvedValue({ balance: 900n }),
       },
     };
-    prisma = { $transaction: vi.fn(async (cb: any) => cb(tx)) };
+    prisma = { $transaction: vi.fn(async (cb: any) => cb(tx)), paymentRequest: tx.paymentRequest };
     rabbitmq = { consume: vi.fn().mockResolvedValue({ cancel: vi.fn() }) };
     config = {
       get: vi.fn((key: string, def?: any) => {
@@ -61,6 +62,8 @@ describe('PaymentsWorkerService', () => {
           PAYMENT_MAX_ATTEMPTS: 4,
           PAYMENT_RETRY_BACKOFF_MS: '5000,30000,120000',
           PAYMENT_RETRY_JITTER_RATIO: 0,
+          PROCESSING_TIMEOUT_MS: 120000,
+          PAYMENT_REAPER_INTERVAL_MS: 30000,
         };
         return map[key] ?? def;
       }),
@@ -247,4 +250,39 @@ describe('PaymentsWorkerService', () => {
     await service.handleMessage(msg({ foo: 'bar' }));
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  describe('reapStaleProcessing', () => {
+    it('requeues stale PROCESSING payment as retryable PENDING', async () => {
+      const staleDate = new Date(Date.now() - 200_000);
+      tx.paymentRequest.findMany.mockResolvedValueOnce([{ id: 'pr-1', userId: 'u1', attempts: 1, processingStartedAt: staleDate }]);
+      tx.paymentRequest.findUnique.mockResolvedValueOnce({ status: PaymentRequestStatus.PROCESSING, processingStartedAt: staleDate, attempts: 1 });
+      const count = await service.reapStaleProcessing();
+      expect(count).toBe(1);
+      expect(tx.paymentRequest.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: PaymentRequestStatus.PENDING, failureType: PaymentFailureType.TECHNICAL }) }));
+      expect(tx.paymentEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: PaymentEventType.RETRY_TRIGGERED, toStatus: PaymentRequestStatus.PENDING }) }));
+    });
+
+    it('fails stale PROCESSING payment when attempts exhausted', async () => {
+      config.get = vi.fn((key: string, def?: any) => {
+        const map: Record<string, any> = { FAILURE_FAIL_TOKEN:'FAIL', FAILURE_FLAKY_TOKEN:'FLAKY', FAILURE_RANDOM_BASE:0, FAILURE_RANDOM_CAP:0, FAILURE_RANDOM_AMOUNT_DIVISOR:100000, PAYMENT_MAX_ATTEMPTS:1, PAYMENT_RETRY_BACKOFF_MS:'5000,30000,120000', PAYMENT_RETRY_JITTER_RATIO:0, PROCESSING_TIMEOUT_MS:120000, PAYMENT_REAPER_INTERVAL_MS:30000 };
+        return map[key] ?? def;
+      });
+      const staleDate = new Date(Date.now() - 200_000);
+      tx.paymentRequest.findMany.mockResolvedValueOnce([{ id: 'pr-1', userId: 'u1', attempts: 1, processingStartedAt: staleDate }]);
+      tx.paymentRequest.findUnique.mockResolvedValueOnce({ status: PaymentRequestStatus.PROCESSING, processingStartedAt: staleDate, attempts: 1 });
+      const count = await service.reapStaleProcessing();
+      expect(count).toBe(1);
+      expect(tx.paymentRequest.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: PaymentRequestStatus.FAILED, failureType: PaymentFailureType.TECHNICAL }) }));
+      expect(tx.paymentEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: PaymentEventType.FAILED, toStatus: PaymentRequestStatus.FAILED }) }));
+    });
+
+    it('skips non-stale or non-processing rows', async () => {
+      tx.paymentRequest.findMany.mockResolvedValueOnce([{ id: 'pr-1', userId: 'u1', attempts: 1, processingStartedAt: new Date() }]);
+      tx.paymentRequest.findUnique.mockResolvedValueOnce({ status: PaymentRequestStatus.SUCCEEDED, processingStartedAt: new Date(), attempts: 1 });
+      const count = await service.reapStaleProcessing();
+      expect(count).toBe(0);
+      expect(tx.paymentRequest.update).not.toHaveBeenCalled();
+    });
+  });
+
 });

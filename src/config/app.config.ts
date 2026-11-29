@@ -41,6 +41,10 @@ export default registerAs('app', () => ({
       process.env.PROCESSING_TIMEOUT_MS ?? '120000',
       10,
     ),
+    reaperIntervalMs: Number.parseInt(
+      process.env.PAYMENT_REAPER_INTERVAL_MS ?? '30000',
+      10,
+    ),
   },
   outbox: {
     pollIntervalMs: Number.parseInt(

@@ -1,11 +1,15 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import { PaymentEventType, PaymentRequestStatus } from '@prisma/client';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { PaymentEventType, PaymentRequestStatus, UserRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { PaymentsService } from './payments.service.js';
 
 type MockTx = {
-  paymentRequest: { create: ReturnType<typeof vi.fn> };
+  paymentRequest: {
+    create: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
+    findUnique: ReturnType<typeof vi.fn>;
+  };
   paymentEvent: { create: ReturnType<typeof vi.fn> };
   outboxMessage: { create: ReturnType<typeof vi.fn> };
 };
@@ -44,7 +48,11 @@ describe('PaymentsService', () => {
 
   beforeEach(() => {
     tx = {
-      paymentRequest: { create: vi.fn().mockResolvedValue(row) },
+      paymentRequest: {
+        create: vi.fn().mockResolvedValue(row),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ ...row, status: PaymentRequestStatus.CANCELLED, completedAt: new Date('2026-01-01T01:00:00.000Z') }),
+      },
       paymentEvent: { create: vi.fn().mockResolvedValue({}) },
       outboxMessage: { create: vi.fn().mockResolvedValue({}) },
     };
@@ -203,4 +211,61 @@ describe('PaymentsService', () => {
       select: expect.any(Object),
     });
   });
+
+  describe('cancel', () => {
+    const actorUser = { id: 'user-1', email: 'u@t.local', role: UserRole.USER };
+    const actorAdmin = { id: 'admin-1', email: 'a@t.local', role: UserRole.ADMIN };
+
+    it('cancels own PENDING request and records CANCELLED event', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.PENDING });
+      const result = await service.cancel('pr-1', actorUser as any);
+      expect(result.status).toBe(PaymentRequestStatus.CANCELLED);
+      expect(tx.paymentRequest.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'pr-1', status: { in: [PaymentRequestStatus.PENDING, PaymentRequestStatus.QUEUED] } },
+          data: expect.objectContaining({ status: PaymentRequestStatus.CANCELLED }),
+        }),
+      );
+      expect(tx.paymentEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ type: PaymentEventType.CANCELLED, fromStatus: PaymentRequestStatus.PENDING, toStatus: PaymentRequestStatus.CANCELLED }),
+        }),
+      );
+    });
+
+    it('allows admin to cancel another user\'s PENDING request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, userId: 'user-1', status: PaymentRequestStatus.PENDING });
+      tx.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.CANCELLED });
+      const result = await service.cancel('pr-1', actorAdmin as any);
+      expect(result.status).toBe(PaymentRequestStatus.CANCELLED);
+    });
+
+    it('rejects cancel by non-owner non-admin', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, userId: 'other-user', status: PaymentRequestStatus.PENDING });
+      await expect(service.cancel('pr-1', actorUser as any)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('returns already-cancelled request idempotently', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.CANCELLED });
+      const result = await service.cancel('pr-1', actorUser as any);
+      expect(result.status).toBe(PaymentRequestStatus.CANCELLED);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects cancelling SUCCEEDED request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.SUCCEEDED });
+      await expect(service.cancel('pr-1', actorUser as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects cancelling PROCESSING request', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue({ ...row, status: PaymentRequestStatus.PROCESSING });
+      await expect(service.cancel('pr-1', actorUser as any)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('throws NotFound when request does not exist', async () => {
+      prisma.paymentRequest.findUnique.mockResolvedValue(null);
+      await expect(service.cancel('missing', actorUser as any)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
 });

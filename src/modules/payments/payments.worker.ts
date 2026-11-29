@@ -32,6 +32,8 @@ type SettlementResult =
 export class PaymentsWorkerService {
   private readonly logger = new Logger(PaymentsWorkerService.name);
   private consumer: { cancel: () => Promise<void> } | undefined;
+  private reaperTimer: NodeJS.Timeout | undefined;
+  private reaping = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -46,9 +48,26 @@ export class PaymentsWorkerService {
       async (msg) => this.handleMessage(msg),
     );
     this.logger.log(`Payments worker consuming ${PAYMENTS_QUEUE.PROCESS}`);
+
+    const reaperIntervalMs = this.config.get<number>(
+      'PAYMENT_REAPER_INTERVAL_MS',
+      30_000,
+    );
+    this.reaperTimer = setInterval(() => {
+      void this.reapStaleProcessing().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Reaper sweep failed: ${message}`);
+      });
+    }, reaperIntervalMs);
+    this.reaperTimer.unref?.();
+    this.logger.log(`Payments reaper started (interval=${reaperIntervalMs}ms)`);
   }
 
   async stop(): Promise<void> {
+    if (this.reaperTimer) {
+      clearInterval(this.reaperTimer);
+      this.reaperTimer = undefined;
+    }
     if (this.consumer) {
       await this.consumer.cancel();
       this.consumer = undefined;
@@ -537,5 +556,118 @@ export class PaymentsWorkerService {
           `Failed to mark settlement error for ${paymentRequestId}: ${msg}`,
         );
       });
+  }
+
+  async reapStaleProcessing(): Promise<number> {
+    if (this.reaping) return 0;
+    this.reaping = true;
+    try {
+      const timeoutMs = this.config.get<number>(
+        'PROCESSING_TIMEOUT_MS',
+        120_000,
+      );
+      const cutoff = new Date(Date.now() - timeoutMs);
+      const stale = await this.prisma.paymentRequest.findMany({
+        where: {
+          status: PaymentRequestStatus.PROCESSING,
+          processingStartedAt: { lt: cutoff },
+        },
+        select: {
+          id: true,
+          userId: true,
+          attempts: true,
+          processingStartedAt: true,
+        },
+        take: 100,
+        orderBy: { processingStartedAt: 'asc' },
+      });
+
+      let recovered = 0;
+      for (const row of stale) {
+        const did = await this.reapOne(row.id, row.userId, row.attempts);
+        if (did) recovered += 1;
+      }
+      if (recovered > 0) {
+        this.logger.warn(`Reaper recovered ${recovered} stale PROCESSING payment(s)`);
+      }
+      return recovered;
+    } finally {
+      this.reaping = false;
+    }
+  }
+
+  private async reapOne(
+    paymentRequestId: string,
+    userId: string,
+    attempts: number,
+  ): Promise<boolean> {
+    const maxAttempts = this.config.get<number>('PAYMENT_MAX_ATTEMPTS', 4);
+    const retryable = attempts < maxAttempts;
+    const nextRetryAt = retryable ? this.computeNextRetryAt(attempts) : null;
+    const terminal = !retryable;
+    const toStatus = terminal
+      ? PaymentRequestStatus.FAILED
+      : PaymentRequestStatus.PENDING;
+    const now = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.paymentRequest.findUnique({
+        where: { id: paymentRequestId },
+        select: { status: true, processingStartedAt: true, attempts: true },
+      });
+      if (!current || current.status !== PaymentRequestStatus.PROCESSING) {
+        return false;
+      }
+
+      const timeoutMs = this.config.get<number>(
+        'PROCESSING_TIMEOUT_MS',
+        120_000,
+      );
+      const cutoff = Date.now() - timeoutMs;
+      if (
+        !current.processingStartedAt ||
+        current.processingStartedAt.getTime() > cutoff
+      ) {
+        return false;
+      }
+
+      await tx.paymentRequest.update({
+        where: { id: paymentRequestId },
+        data: {
+          status: toStatus,
+          failureType: PaymentFailureType.TECHNICAL,
+          failureReason: terminal
+            ? 'Processing timeout exceeded; max attempts exhausted'
+            : 'Processing timeout exceeded; requeued by reaper',
+          nextRetryAt,
+          processingStartedAt: null,
+          completedAt: terminal ? now : null,
+        },
+      });
+
+      await tx.paymentEvent.create({
+        data: {
+          paymentRequestId,
+          userId,
+          type: terminal
+            ? PaymentEventType.FAILED
+            : PaymentEventType.RETRY_TRIGGERED,
+          fromStatus: PaymentRequestStatus.PROCESSING,
+          toStatus,
+          attempt: current.attempts,
+          metadata: {
+            reason: 'PROCESSING_TIMEOUT',
+            retryable,
+            reaper: true,
+            nextRetryAt: nextRetryAt?.toISOString() ?? null,
+          },
+        },
+      });
+
+      this.logger.warn(
+        `Reaped stale payment ${paymentRequestId}: PROCESSING -> ${toStatus} (attempts=${current.attempts}, retryable=${retryable})`,
+      );
+      return true;
+    });
   }
 }

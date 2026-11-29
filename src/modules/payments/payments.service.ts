@@ -1,13 +1,21 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   PaymentEventType,
   PaymentRequestStatus,
+  UserRole,
 } from '@prisma/client';
 import { PrismaService } from '../../common/db/prisma.service.js';
 import {
   DB_CONSTRAINT,
   isUniqueConstraintError,
 } from '../../common/db/db-constraints.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import type { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
 import type { PaymentRequestDto } from './dto/payment-request-response.dto.js';
 
@@ -171,5 +179,124 @@ export class PaymentsService {
       select: REQUEST_SELECT,
     });
     return rows.map(toPaymentResponse);
+  }
+
+  async cancel(
+    id: string,
+    actor: AuthenticatedUser,
+  ): Promise<PaymentRequestDto> {
+    const existing = await this.prisma.paymentRequest.findUnique({
+      where: { id },
+      select: REQUEST_SELECT,
+    });
+    if (!existing) {
+      throw new NotFoundException('Payment request not found');
+    }
+
+    const isOwner = existing.userId === actor.id;
+    const isAdmin = actor.role === UserRole.ADMIN;
+    if (!isOwner && !isAdmin) {
+      throw new ForbiddenException("Cannot cancel another user's payment request");
+    }
+
+    if (existing.status === PaymentRequestStatus.CANCELLED) {
+      return toPaymentResponse(existing);
+    }
+
+    if (
+      existing.status === PaymentRequestStatus.SUCCEEDED ||
+      existing.status === PaymentRequestStatus.FAILED
+    ) {
+      throw new ConflictException(
+        `Cannot cancel a ${existing.status.toLowerCase()} payment request`,
+      );
+    }
+
+    if (existing.status === PaymentRequestStatus.PROCESSING) {
+      throw new ConflictException(
+        'Cannot cancel a processing payment request; wait for settlement or reaper',
+      );
+    }
+
+    if (
+      existing.status !== PaymentRequestStatus.PENDING &&
+      existing.status !== PaymentRequestStatus.QUEUED
+    ) {
+      throw new BadRequestException(
+        `Cannot cancel payment in status ${existing.status}`,
+      );
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.paymentRequest.updateMany({
+        where: {
+          id,
+          status: { in: [PaymentRequestStatus.PENDING, PaymentRequestStatus.QUEUED] },
+        },
+        data: {
+          status: PaymentRequestStatus.CANCELLED,
+          failureType: null,
+          failureReason: null,
+          nextRetryAt: null,
+          processingStartedAt: null,
+          completedAt: now,
+        },
+      });
+
+      if (result.count !== 1) {
+        const current = await tx.paymentRequest.findUnique({
+          where: { id },
+          select: REQUEST_SELECT,
+        });
+        if (!current) throw new NotFoundException('Payment request not found');
+        return { row: current, changed: false };
+      }
+
+      const row = await tx.paymentRequest.findUnique({
+        where: { id },
+        select: REQUEST_SELECT,
+      });
+      if (!row) throw new NotFoundException('Payment request not found');
+
+      await tx.paymentEvent.create({
+        data: {
+          paymentRequestId: id,
+          userId: existing.userId,
+          type: PaymentEventType.CANCELLED,
+          fromStatus: existing.status,
+          toStatus: PaymentRequestStatus.CANCELLED,
+          attempt: existing.attempts,
+          metadata: {
+            cancelledBy: actor.id,
+            cancelledByRole: actor.role,
+            reason: isAdmin && !isOwner ? 'admin_cancel' : 'user_cancel',
+          },
+        },
+      });
+
+      return { row, changed: true };
+    });
+
+    if (!updated.changed) {
+      if (updated.row.status === PaymentRequestStatus.CANCELLED) {
+        return toPaymentResponse(updated.row);
+      }
+      if (
+        updated.row.status === PaymentRequestStatus.SUCCEEDED ||
+        updated.row.status === PaymentRequestStatus.FAILED
+      ) {
+        throw new ConflictException(
+          `Cannot cancel a ${updated.row.status.toLowerCase()} payment request`,
+        );
+      }
+      if (updated.row.status === PaymentRequestStatus.PROCESSING) {
+        throw new ConflictException(
+          'Cannot cancel a processing payment request; wait for settlement or reaper',
+        );
+      }
+    }
+
+    return toPaymentResponse(updated.row);
   }
 }

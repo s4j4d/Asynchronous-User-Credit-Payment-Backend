@@ -45,6 +45,7 @@ export const envValidationSchema = Joi.object({
   PAYMENT_RETRY_BACKOFF_MS: Joi.string().default('5000,30000,120000'),
   PAYMENT_RETRY_JITTER_RATIO: Joi.number().min(0).max(1).default(0.2),
   PROCESSING_TIMEOUT_MS: Joi.number().integer().positive().default(120000),
+  PAYMENT_REAPER_INTERVAL_MS: Joi.number().integer().positive().default(30000),
   OUTBOX_POLL_INTERVAL_MS: Joi.number().integer().positive().default(1000),
   OUTBOX_BATCH_SIZE: Joi.number().integer().positive().default(20),
   OUTBOX_PUBLISH_MAX_ATTEMPTS: Joi.number().integer().positive().default(10),
