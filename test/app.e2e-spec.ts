@@ -2,12 +2,12 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserRole } from '@prisma/client';
 import request from 'supertest';
-import { App } from 'supertest/types.js';
+import { App } from 'supertest/types.ts';
 import { PasswordHasher } from '@nestjs/authentication';
-import { AppModule } from './../src/app.module.js';
-import { PrismaService } from '../src/common/db/prisma.service.js';
-import { RedisService } from '../src/common/redis/redis.service.js';
-import { RabbitmqService } from '../src/common/rabbitmq/rabbitmq.service.js';
+import { AppModule } from './../src/app.module.ts';
+import { PrismaService } from '../src/common/db/prisma.service.ts';
+import { RedisService } from '../src/common/redis/redis.service.ts';
+import { RabbitmqService } from '../src/common/rabbitmq/rabbitmq.service.ts';
 
 type UserRow = {
   id: string;
