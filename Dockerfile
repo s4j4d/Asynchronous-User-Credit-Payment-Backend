@@ -21,8 +21,6 @@ FROM node:${NODE_VERSION}-alpine
 
 WORKDIR /app
 
-RUN apk add --no-cache libc6-compat wget
-
 # Production dependencies only
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
