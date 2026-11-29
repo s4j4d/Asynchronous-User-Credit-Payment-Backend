@@ -21,19 +21,19 @@ import {
 } from '@nestjs/swagger';
 import { Can } from '@nestjs/authorization';
 import { CurrentUser } from '@nestjs/authentication';
-import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import { AdminPolicy } from '../auth/policies/admin.policy.js';
-import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.js';
-import { ThrottleGuard } from '../../common/guards/throttle.guard.js';
-import { Throttle } from '../../common/decorators/throttle.decorator.js';
-import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
-import { PaymentListResponseDto } from './dto/payment-list-response.dto.js';
-import { PaymentRequestDto } from './dto/payment-request-response.dto.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
+import { AdminPolicy } from '../auth/policies/admin.policy.ts';
+import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.ts';
+import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
+import { Throttle } from '../../common/decorators/throttle.decorator.ts';
+import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.ts';
+import { PaymentListResponseDto } from './dto/payment-list-response.dto.ts';
+import { PaymentRequestDto } from './dto/payment-request-response.dto.ts';
 import {
   PaymentDlqListResponseDto,
   RetryPaymentDto,
-} from './dto/payment-retry.dto.js';
-import { PaymentsService } from './payments.service.js';
+} from './dto/payment-retry.dto.ts';
+import { PaymentsService } from './payments.service.ts';
 
 @ApiTags('payments')
 @ApiBearerAuth()

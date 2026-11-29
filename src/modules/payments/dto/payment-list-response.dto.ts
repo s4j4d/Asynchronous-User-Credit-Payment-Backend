@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray } from 'class-validator';
-import { PaymentRequestDto } from './payment-request-response.dto.js';
+import { PaymentRequestDto } from './payment-request-response.dto.ts';
 
 export class PaymentListResponseDto {
   @ApiProperty({ type: [PaymentRequestDto] })

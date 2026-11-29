@@ -5,7 +5,7 @@ import {
   TransactionType,
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PaymentsWorkerService } from './payments.worker.js';
+import { PaymentsWorkerService } from './payments.worker.ts';
 
 type Tx = {
   paymentRequest: {

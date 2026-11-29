@@ -2,7 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { AppService } from './app.service.js';
+import { AppService } from './app.service.ts';
 
 @ApiTags('root')
 @Controller()

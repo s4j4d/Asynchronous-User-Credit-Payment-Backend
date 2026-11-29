@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Policy } from '@nestjs/authorization';
-import type { AuthenticatedUser } from '../../../common/types/auth.types.js';
+import type { AuthenticatedUser } from '../../../common/types/auth.types.ts';
 
 @Injectable()
 @Policy()

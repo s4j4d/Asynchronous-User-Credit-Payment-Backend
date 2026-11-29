@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
-import { PrismaService } from '../../common/db/prisma.service.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
 
 @Injectable()
 export class PrismaHealthIndicator {

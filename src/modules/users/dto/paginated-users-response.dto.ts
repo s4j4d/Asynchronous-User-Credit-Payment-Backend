@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { UserResponseDto } from './user-response.dto.js';
+import { UserResponseDto } from './user-response.dto.ts';
 
 export class PaginatedUsersResponseDto {
   @ApiProperty({ type: [UserResponseDto] })

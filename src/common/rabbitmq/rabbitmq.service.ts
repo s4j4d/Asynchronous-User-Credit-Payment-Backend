@@ -16,7 +16,7 @@ import {
   PAYMENTS_EXCHANGE,
   PAYMENTS_QUEUE,
   PAYMENTS_ROUTING_KEY,
-} from '../../modules/outbox/outbox.constants.js';
+} from '../../modules/outbox/outbox.constants.ts';
 
 export type PaymentProcessMessage = {
   messageId?: string;

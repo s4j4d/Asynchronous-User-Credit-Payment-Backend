@@ -1,3 +1,3 @@
-export * from './outbox.constants.js';
-export * from './outbox.module.js';
-export * from './outbox.service.js';
+export * from './outbox.constants.ts';
+export * from './outbox.module.ts';
+export * from './outbox.service.ts';

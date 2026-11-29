@@ -7,7 +7,7 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { PaymentsService } from './payments.service.js';
+import { PaymentsService } from './payments.service.ts';
 
 type MockTx = {
   paymentRequest: {

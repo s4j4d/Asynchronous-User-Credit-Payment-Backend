@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module.js';
-import { ReportsController } from './reports.controller.js';
-import { ReportsService } from './reports.service.js';
-import { ThrottleGuard } from '../../common/guards/throttle.guard.js';
-import { CacheInterceptor } from '../../common/interceptors/cache.interceptor.js';
+import { AuthModule } from '../auth/auth.module.ts';
+import { ReportsController } from './reports.controller.ts';
+import { ReportsService } from './reports.service.ts';
+import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
+import { CacheInterceptor } from '../../common/interceptors/cache.interceptor.ts';
 
 @Module({
   imports: [AuthModule],

@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { TerminusModule } from '@nestjs/terminus';
-import { HealthController } from './health.controller.js';
-import { PrismaHealthIndicator } from './prisma.health.js';
-import { RedisHealthIndicator } from './redis.health.js';
-import { RabbitmqHealthIndicator } from './rabbitmq.health.js';
+import { HealthController } from './health.controller.ts';
+import { PrismaHealthIndicator } from './prisma.health.ts';
+import { RedisHealthIndicator } from './redis.health.ts';
+import { RabbitmqHealthIndicator } from './rabbitmq.health.ts';
 
 @Module({
   imports: [TerminusModule],

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { JwtAccessProvider } from './jwt-access.provider.js';
+import { JwtAccessProvider } from './jwt-access.provider.ts';
 
 describe('JwtAccessProvider', () => {
   let provider: JwtAccessProvider;

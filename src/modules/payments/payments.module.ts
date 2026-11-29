@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module.js';
-import { PaymentsController } from './payments.controller.js';
-import { PaymentsService } from './payments.service.js';
-import { PaymentsWorkerService } from './payments.worker.js';
-import { ThrottleGuard } from '../../common/guards/throttle.guard.js';
+import { AuthModule } from '../auth/auth.module.ts';
+import { PaymentsController } from './payments.controller.ts';
+import { PaymentsService } from './payments.service.ts';
+import { PaymentsWorkerService } from './payments.worker.ts';
+import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
 
 @Module({
   imports: [AuthModule],

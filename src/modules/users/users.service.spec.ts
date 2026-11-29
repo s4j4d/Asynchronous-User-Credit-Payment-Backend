@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { TransactionType, UserRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UsersService } from './users.service.js';
+import { UsersService } from './users.service.ts';
 
 type MockPrisma = {
   user: {

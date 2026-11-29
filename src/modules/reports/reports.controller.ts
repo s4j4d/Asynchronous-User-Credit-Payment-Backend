@@ -15,15 +15,15 @@ import {
 } from '@nestjs/swagger';
 import { Can } from '@nestjs/authorization';
 import { CurrentUser } from '@nestjs/authentication';
-import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import { AdminPolicy } from '../auth/policies/admin.policy.js';
-import { CacheInterceptor } from '../../common/interceptors/cache.interceptor.js';
-import { ThrottleGuard } from '../../common/guards/throttle.guard.js';
-import { Throttle } from '../../common/decorators/throttle.decorator.js';
-import { Cached } from '../../common/decorators/cache.decorator.js';
-import { ReportsService } from './reports.service.js';
-import type { AdminReportQueryDto } from './dto/admin-report.dto.js';
-import { AdminReportResponseDto } from './dto/admin-report.dto.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
+import { AdminPolicy } from '../auth/policies/admin.policy.ts';
+import { CacheInterceptor } from '../../common/interceptors/cache.interceptor.ts';
+import { ThrottleGuard } from '../../common/guards/throttle.guard.ts';
+import { Throttle } from '../../common/decorators/throttle.decorator.ts';
+import { Cached } from '../../common/decorators/cache.decorator.ts';
+import { ReportsService } from './reports.service.ts';
+import type { AdminReportQueryDto } from './dto/admin-report-query.dto.ts';
+import { AdminReportResponseDto } from './dto/admin-report-response.dto.ts';
 
 @ApiTags('reports')
 @ApiBearerAuth()

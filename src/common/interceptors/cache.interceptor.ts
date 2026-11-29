@@ -6,8 +6,8 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RedisService } from '../../common/redis/redis.service.js';
-import { CACHE_METADATA, type CacheOptions } from '../decorators/cache.decorator.js';
+import { RedisService } from '../../common/redis/redis.service.ts';
+import { CACHE_METADATA, type CacheOptions } from '../decorators/cache.decorator.ts';
 import { Reflector } from '@nestjs/core';
 import { from, Observable, of, switchMap } from 'rxjs';
 import { map } from 'rxjs/operators';

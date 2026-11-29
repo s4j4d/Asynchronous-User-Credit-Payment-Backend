@@ -6,8 +6,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RedisService } from '../../common/redis/redis.service.js';
-import { THROTTLE_METADATA, type ThrottleOptions } from '../decorators/throttle.decorator.js';
+import { RedisService } from '../../common/redis/redis.service.ts';
+import { THROTTLE_METADATA, type ThrottleOptions } from '../decorators/throttle.decorator.ts';
 import { Reflector } from '@nestjs/core';
 
 const DEFAULT_GENERAL_LIMIT = 100;

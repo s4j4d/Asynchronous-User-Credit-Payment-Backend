@@ -13,18 +13,18 @@ import {
   PaymentRequestStatus,
   UserRole,
 } from '@prisma/client';
-import { PrismaService } from '../../common/db/prisma.service.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
 import {
   DB_CONSTRAINT,
   isUniqueConstraintError,
-} from '../../common/db/db-constraints.js';
-import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
-import type { PaymentRequestDto } from './dto/payment-request-response.dto.js';
+} from '../../common/db/db-constraints.ts';
+import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
+import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.ts';
+import type { PaymentRequestDto } from './dto/payment-request-response.dto.ts';
 import {
   PaymentDlqEntryDto,
   PaymentDlqListResponseDto,
-} from './dto/payment-retry.dto.js';
+} from './dto/payment-retry.dto.ts';
 
 type PaymentRequestRow = {
   id: string;

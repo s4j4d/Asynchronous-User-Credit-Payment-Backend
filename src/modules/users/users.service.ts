@@ -3,11 +3,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { TransactionType } from '@prisma/client';
-import { PrismaService } from '../../common/db/prisma.service.js';
-import type { CreditUserDto } from './dto/credit-user.dto.js';
-import type { ListUsersQueryDto } from './dto/list-users-query.dto.js';
-import type { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.js';
-import type { UserResponseDto } from './dto/user-response.dto.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
+import type { CreditUserDto } from './dto/credit-user.dto.ts';
+import type { ListUsersQueryDto } from './dto/list-users-query.dto.ts';
+import type { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.ts';
+import type { UserResponseDto } from './dto/user-response.dto.ts';
 
 type UserRow = {
   id: string;

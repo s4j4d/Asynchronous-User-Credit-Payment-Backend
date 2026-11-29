@@ -1,7 +1,7 @@
 import { OutboxStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { OutboxPublisherService } from './outbox.service.js';
-import { OUTBOX_EVENT, PAYMENTS_EXCHANGE, PAYMENTS_ROUTING_KEY } from './outbox.constants.js';
+import { OutboxPublisherService } from './outbox.service.ts';
+import { OUTBOX_EVENT, PAYMENTS_EXCHANGE, PAYMENTS_ROUTING_KEY } from './outbox.constants.ts';
 
 type Row = {
   id: string;

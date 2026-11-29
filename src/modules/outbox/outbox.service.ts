@@ -6,13 +6,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutboxStatus } from '@prisma/client';
-import { PrismaService } from '../../common/db/prisma.service.js';
-import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
+import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.ts';
 import {
   OUTBOX_EVENT,
   PAYMENTS_EXCHANGE,
   PAYMENTS_ROUTING_KEY,
-} from './outbox.constants.js';
+} from './outbox.constants.ts';
 
 type ClaimedOutbox = {
   id: string;

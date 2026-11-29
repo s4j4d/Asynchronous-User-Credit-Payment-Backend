@@ -4,7 +4,7 @@ import {
   getDbConstraintName,
   isCheckConstraintError,
   isUniqueConstraintError,
-} from './db-constraints.js';
+} from './db-constraints.ts';
 
 function prismaKnownError(
   code: string,

@@ -19,14 +19,14 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import { AdminPolicy } from '../auth/policies/admin.policy.js';
-import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.js';
-import { CreditUserDto } from './dto/credit-user.dto.js';
-import { ListUsersQueryDto } from './dto/list-users-query.dto.js';
-import { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.js';
-import { UserResponseDto } from './dto/user-response.dto.js';
-import { UsersService } from './users.service.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
+import { AdminPolicy } from '../auth/policies/admin.policy.ts';
+import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.ts';
+import { CreditUserDto } from './dto/credit-user.dto.ts';
+import { ListUsersQueryDto } from './dto/list-users-query.dto.ts';
+import { PaginatedUsersResponseDto } from './dto/paginated-users-response.dto.ts';
+import { UserResponseDto } from './dto/user-response.dto.ts';
+import { UsersService } from './users.service.ts';
 
 @ApiTags('users')
 @ApiBearerAuth()

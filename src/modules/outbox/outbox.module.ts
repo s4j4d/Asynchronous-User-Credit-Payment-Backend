@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { OutboxPublisherService } from './outbox.service.js';
+import { OutboxPublisherService } from './outbox.service.ts';
 
 @Module({
   providers: [OutboxPublisherService],

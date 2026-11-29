@@ -8,9 +8,9 @@ import {
   type AuthenticationResult,
 } from '@nestjs/authentication';
 import type { ExecutionContext } from '@nestjs/common';
-import { PrismaService } from '../../common/db/prisma.service.js';
-import type { AuthenticatedUser } from '../../common/types/auth.types.js';
-import type { JwtAccessClaims } from './auth.types.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
+import type { AuthenticatedUser } from '../../common/types/auth.types.ts';
+import type { JwtAccessClaims } from './auth.types.ts';
 
 @Injectable()
 export class JwtAccessProvider extends AuthenticationProvider<

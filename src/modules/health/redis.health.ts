@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
-import { RedisService } from '../../common/redis/redis.service.js';
+import { RedisService } from '../../common/redis/redis.service.ts';
 
 @Injectable()
 export class RedisHealthIndicator {

@@ -4,8 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import { PasswordHasher } from '@nestjs/authentication';
 import { Prisma, UserRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthService } from './auth.service.js';
-import { DB_CONSTRAINT } from '../../common/db/db-constraints.js';
+import { AuthService } from './auth.service.ts';
+import { DB_CONSTRAINT } from '../../common/db/db-constraints.ts';
 
 type MockPrisma = {
   user: {

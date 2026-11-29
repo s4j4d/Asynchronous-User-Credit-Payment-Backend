@@ -8,15 +8,15 @@ import { JwtService } from '@nestjs/jwt';
 import { PasswordHasher } from '@nestjs/authentication';
 import { UserRole } from '@prisma/client';
 import type { StringValue } from 'ms';
-import { PrismaService } from '../../common/db/prisma.service.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
 import {
   DB_CONSTRAINT,
   isUniqueConstraintError,
-} from '../../common/db/db-constraints.js';
-import type { JwtAccessClaims } from './auth.types.js';
-import type { AuthResponseDto } from './dto/auth-response.dto.js';
-import type { LoginDto } from './dto/login.dto.js';
-import type { RegisterDto } from './dto/register.dto.js';
+} from '../../common/db/db-constraints.ts';
+import type { JwtAccessClaims } from './auth.types.ts';
+import type { AuthResponseDto } from './dto/auth-response.dto.ts';
+import type { LoginDto } from './dto/login.dto.ts';
+import type { RegisterDto } from './dto/register.dto.ts';
 
 function parseDurationToSeconds(value: string, fallback: number): number {
   const trimmed = value.trim();

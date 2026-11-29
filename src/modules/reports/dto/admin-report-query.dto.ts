@@ -6,8 +6,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { UserRole } from '@prisma/client';
-
-export type ReportScope = 'payment' | 'user' | 'balance';
+import type { ReportScope } from './report-scope.ts';
 
 export class AdminReportQueryDto {
   @IsOptional()
@@ -26,21 +25,4 @@ export class AdminReportQueryDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
-}
-
-type ReportEntry = {
-  status: string;
-  count: number;
-  totalAmount: string;
-};
-
-export class AdminReportResponseDto {
-  scope: ReportScope;
-  from: string | null;
-  to: string | null;
-  role: UserRole | null;
-  generatedAt: string;
-  entries: ReportEntry[];
-  totalCount: number;
-  totalAmount: string;
 }

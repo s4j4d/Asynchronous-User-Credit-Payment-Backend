@@ -14,10 +14,10 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Public } from '@nestjs/authentication';
-import { AuthService } from './auth.service.js';
-import { AuthResponseDto } from './dto/auth-response.dto.js';
-import { LoginDto } from './dto/login.dto.js';
-import { RegisterDto } from './dto/register.dto.js';
+import { AuthService } from './auth.service.ts';
+import { AuthResponseDto } from './dto/auth-response.dto.ts';
+import { LoginDto } from './dto/login.dto.ts';
+import { RegisterDto } from './dto/register.dto.ts';
 
 @ApiTags('auth')
 @Controller('auth')

@@ -8,9 +8,9 @@ import {
   TransactionType,
 } from '@prisma/client';
 import type { ConsumeMessage } from 'amqplib';
-import { PrismaService } from '../../common/db/prisma.service.js';
-import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.js';
-import { OUTBOX_EVENT, PAYMENTS_QUEUE } from '../outbox/outbox.constants.js';
+import { PrismaService } from '../../common/db/prisma.service.ts';
+import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.ts';
+import { OUTBOX_EVENT, PAYMENTS_QUEUE } from '../outbox/outbox.constants.ts';
 
 type ProcessEnvelope = {
   aggregateType?: string;
