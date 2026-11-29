@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PasswordHasher } from '@nestjs/authentication';
 import { UserRole } from '@prisma/client';
+import type { StringValue } from 'ms';
 import { PrismaService } from '../../common/db/prisma.service.js';
 import {
   DB_CONSTRAINT,
@@ -114,7 +115,7 @@ export class AuthService {
     };
     const accessToken = await this.jwtService.signAsync(claims, {
       secret: this.jwtSecret,
-      expiresIn: this.jwtExpiresIn as any,
+      expiresIn: this.jwtExpiresIn as StringValue,
     });
     return {
       accessToken,

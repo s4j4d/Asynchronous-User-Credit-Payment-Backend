@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -23,6 +24,8 @@ import { CurrentUser } from '@nestjs/authentication';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { AdminPolicy } from '../auth/policies/admin.policy.js';
 import { AuthenticatedUserPolicy } from '../auth/policies/user.policy.js';
+import { ThrottleGuard } from '../../common/guards/throttle.guard.js';
+import { Throttle } from '../../common/decorators/throttle.decorator.js';
 import { CreatePaymentRequestDto } from './dto/create-payment-request.dto.js';
 import { PaymentListResponseDto } from './dto/payment-list-response.dto.js';
 import { PaymentRequestDto } from './dto/payment-request-response.dto.js';
@@ -40,6 +43,8 @@ export class PaymentsController {
 
   @Post()
   @Can(AuthenticatedUserPolicy, 'access')
+  @UseGuards(ThrottleGuard)
+  @Throttle({ scope: 'payment', limit: 30, ttlMs: 60_000 })
   @ApiOperation({
     summary: 'Submit a payment request (idempotent)',
     description:

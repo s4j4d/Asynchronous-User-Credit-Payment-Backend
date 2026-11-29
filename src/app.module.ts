@@ -20,6 +20,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { OutboxModule } from './modules/outbox/outbox.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 // Ensure AuthenticationTypes augmentation is loaded.
 import './common/types/auth.types.js';
 
@@ -48,6 +49,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     UsersModule,
     PaymentsModule,
     OutboxModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

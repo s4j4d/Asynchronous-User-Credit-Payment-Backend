@@ -27,6 +27,18 @@ export type PaymentProcessMessage = {
   occurredAt?: string;
 };
 
+function messageIdFromMessage(message: unknown): string | undefined {
+  if (
+    message !== null &&
+    typeof message === 'object' &&
+    'messageId' in message &&
+    typeof (message as { messageId: unknown }).messageId === 'string'
+  ) {
+    return (message as { messageId: string }).messageId;
+  }
+  return undefined;
+}
+
 @Injectable()
 export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitmqService.name);
@@ -122,10 +134,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     const ok = channel.publish(exchange, routingKey, body, {
       contentType: 'application/json',
       persistent: true,
-      messageId:
-        typeof (message as any)?.messageId === 'string'
-          ? (message as any).messageId
-          : undefined,
+      messageId: messageIdFromMessage(message),
       timestamp: Date.now(),
       headers,
     });
