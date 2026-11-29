@@ -1,5 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PaymentRequestStatus } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import {
+  PaymentEventType,
+  PaymentFailureType,
+  PaymentRequestStatus,
+  TransactionType,
+} from '@prisma/client';
 import type { ConsumeMessage } from 'amqplib';
 import { PrismaService } from '../../common/db/prisma.service.js';
 import { RabbitmqService } from '../../common/rabbitmq/rabbitmq.service.js';
@@ -12,6 +18,16 @@ type ProcessEnvelope = {
   payload?: { id?: string; userId?: string };
 };
 
+type SettlementResult =
+  | { kind: 'succeeded' }
+  | {
+      kind: 'failed';
+      failureType: PaymentFailureType;
+      reason: string;
+      retryable: boolean;
+    }
+  | { kind: 'skipped'; reason: string };
+
 @Injectable()
 export class PaymentsWorkerService {
   private readonly logger = new Logger(PaymentsWorkerService.name);
@@ -20,6 +36,7 @@ export class PaymentsWorkerService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rabbitmq: RabbitmqService,
+    private readonly config: ConfigService,
   ) {}
 
   async start(): Promise<void> {
@@ -94,7 +111,9 @@ export class PaymentsWorkerService {
       const updated = await tx.paymentRequest.updateMany({
         where: {
           id: current.id,
-          status: { in: [PaymentRequestStatus.PENDING, PaymentRequestStatus.QUEUED] },
+          status: {
+            in: [PaymentRequestStatus.PENDING, PaymentRequestStatus.QUEUED],
+          },
         },
         data: {
           status: PaymentRequestStatus.PROCESSING,
@@ -110,7 +129,7 @@ export class PaymentsWorkerService {
         data: {
           paymentRequestId: current.id,
           userId: current.userId,
-          type: 'PROCESSING_STARTED',
+          type: PaymentEventType.PROCESSING_STARTED,
           fromStatus: current.status,
           toStatus: PaymentRequestStatus.PROCESSING,
           attempt: current.attempts + 1,
@@ -121,12 +140,17 @@ export class PaymentsWorkerService {
         },
       });
 
-      return { kind: 'claimed' as const, id: current.id };
+      return {
+        kind: 'claimed' as const,
+        id: current.id,
+        userId: current.userId,
+        attempt: current.attempts + 1,
+      };
     });
 
     if (claimed.kind === 'claimed') {
       this.logger.log(`Claimed payment ${claimed.id} for processing`);
-      // Task 8 will perform settlement/simulation/atomic debit here.
+      await this.settlePayment(claimed.id, claimed.userId, claimed.attempt);
       return;
     }
 
@@ -138,5 +162,380 @@ export class PaymentsWorkerService {
     this.logger.debug(
       `Skipping payment ${paymentRequestId}: ${claimed.kind}${'status' in claimed ? ` (${claimed.status})` : ''}`,
     );
+  }
+
+  private getFailureSimulation(
+    reference: string,
+    description: string | null,
+    amount: bigint,
+  ) {
+    const failToken = this.config.get<string>('FAILURE_FAIL_TOKEN', 'FAIL');
+    const flakyToken = this.config.get<string>('FAILURE_FLAKY_TOKEN', 'FLAKY');
+    const haystack = `${reference} ${description ?? ''}`.toUpperCase();
+
+    if (failToken && haystack.includes(failToken.toUpperCase())) {
+      return {
+        kind: 'fail' as const,
+        failureType: PaymentFailureType.BUSINESS,
+        reason: `Deterministic failure token ${failToken}`,
+        retryable: false,
+      };
+    }
+    if (flakyToken && haystack.includes(flakyToken.toUpperCase())) {
+      return {
+        kind: 'fail' as const,
+        failureType: PaymentFailureType.TECHNICAL,
+        reason: `Deterministic flaky token ${flakyToken}`,
+        retryable: true,
+      };
+    }
+
+    const base = this.config.get<number>('FAILURE_RANDOM_BASE', 0.05);
+    const cap = this.config.get<number>('FAILURE_RANDOM_CAP', 0.6);
+    const divisor = this.config.get<number>(
+      'FAILURE_RANDOM_AMOUNT_DIVISOR',
+      100000,
+    );
+    const amountNumber = Number(amount);
+    const ratio = Number.isFinite(amountNumber) ? amountNumber / divisor : 0;
+    const probability = Math.min(
+      cap,
+      base + Math.max(0, ratio) * (cap - base),
+    );
+    const roll = Math.random();
+    if (roll < probability) {
+      return {
+        kind: 'fail' as const,
+        failureType: PaymentFailureType.TECHNICAL,
+        reason: `Simulated technical failure (p=${probability.toFixed(4)}, roll=${roll.toFixed(4)})`,
+        retryable: true,
+      };
+    }
+
+    return { kind: 'ok' as const };
+  }
+
+  private computeNextRetryAt(attempt: number): Date | null {
+    const maxAttempts = this.config.get<number>('PAYMENT_MAX_ATTEMPTS', 4);
+    if (attempt >= maxAttempts) return null;
+    const raw = this.config.get<string>(
+      'PAYMENT_RETRY_BACKOFF_MS',
+      '5000,30000,120000',
+    );
+    const jitterRatio = this.config.get<number>(
+      'PAYMENT_RETRY_JITTER_RATIO',
+      0.2,
+    );
+    const backoffs = raw
+      .split(',')
+      .map((v) => Number.parseInt(v.trim(), 10))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    const idx = Math.max(0, Math.min(attempt - 1, backoffs.length - 1));
+    const base = backoffs[idx] ?? 5000;
+    const jitter = base * jitterRatio * (Math.random() * 2 - 1);
+    return new Date(Date.now() + Math.max(0, Math.round(base + jitter)));
+  }
+
+  async settlePayment(
+    paymentRequestId: string,
+    userId: string,
+    attempt: number,
+  ): Promise<SettlementResult> {
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const payment = await tx.paymentRequest.findUnique({
+          where: { id: paymentRequestId },
+          select: {
+            id: true,
+            userId: true,
+            amount: true,
+            reference: true,
+            description: true,
+            status: true,
+            attempts: true,
+          },
+        });
+        if (!payment) return { kind: 'skipped' as const, reason: 'missing' };
+
+        if (
+          payment.status === PaymentRequestStatus.SUCCEEDED ||
+          payment.status === PaymentRequestStatus.FAILED ||
+          payment.status === PaymentRequestStatus.CANCELLED
+        ) {
+          return {
+            kind: 'skipped' as const,
+            reason: `terminal:${payment.status}`,
+          };
+        }
+        if (payment.status !== PaymentRequestStatus.PROCESSING) {
+          return {
+            kind: 'skipped' as const,
+            reason: `status:${payment.status}`,
+          };
+        }
+
+        // Idempotency: if DEBIT already exists, treat as success.
+        const existingDebit = await tx.transaction.findUnique({
+          where: {
+            paymentRequestId_type: {
+              paymentRequestId: payment.id,
+              type: TransactionType.DEBIT,
+            },
+          },
+          select: { id: true },
+        });
+        if (existingDebit) {
+          await tx.paymentRequest.update({
+            where: { id: payment.id },
+            data: {
+              status: PaymentRequestStatus.SUCCEEDED,
+              failureType: null,
+              failureReason: null,
+              nextRetryAt: null,
+              completedAt: new Date(),
+            },
+          });
+          return { kind: 'succeeded' as const };
+        }
+
+        const simulation = this.getFailureSimulation(
+          payment.reference,
+          payment.description,
+          payment.amount,
+        );
+
+        if (simulation.kind === 'fail') {
+          const maxAttempts = this.config.get<number>(
+            'PAYMENT_MAX_ATTEMPTS',
+            4,
+          );
+          const retryable = simulation.retryable && attempt < maxAttempts;
+          const nextRetryAt = retryable
+            ? this.computeNextRetryAt(attempt)
+            : null;
+          const terminal = !retryable;
+          const toStatus = terminal
+            ? PaymentRequestStatus.FAILED
+            : PaymentRequestStatus.PENDING;
+
+          await tx.paymentRequest.update({
+            where: { id: payment.id },
+            data: {
+              status: toStatus,
+              failureType: simulation.failureType,
+              failureReason: simulation.reason.slice(0, 255),
+              nextRetryAt,
+              processingStartedAt: null,
+              completedAt: terminal ? new Date() : null,
+            },
+          });
+
+          await tx.paymentEvent.create({
+            data: {
+              paymentRequestId: payment.id,
+              userId: payment.userId,
+              type: terminal
+                ? PaymentEventType.FAILED
+                : PaymentEventType.RETRY_TRIGGERED,
+              fromStatus: PaymentRequestStatus.PROCESSING,
+              toStatus,
+              attempt,
+              metadata: {
+                failureType: simulation.failureType,
+                reason: simulation.reason,
+                retryable,
+                nextRetryAt: nextRetryAt?.toISOString() ?? null,
+              },
+            },
+          });
+
+          return {
+            kind: 'failed' as const,
+            failureType: simulation.failureType,
+            reason: simulation.reason,
+            retryable,
+          };
+        }
+
+        // Atomic debit: conditional update prevents negative balance.
+        const debited = await tx.user.updateMany({
+          where: { id: payment.userId, balance: { gte: payment.amount } },
+          data: { balance: { decrement: payment.amount } },
+        });
+
+        if (debited.count !== 1) {
+          const user = await tx.user.findUnique({
+            where: { id: payment.userId },
+            select: { balance: true },
+          });
+          // Insufficient funds is a deterministic business failure.
+          await tx.paymentRequest.update({
+            where: { id: payment.id },
+            data: {
+              status: PaymentRequestStatus.FAILED,
+              failureType: PaymentFailureType.BUSINESS,
+              failureReason: `Insufficient balance (available=${user?.balance?.toString() ?? 'unknown'})`,
+              nextRetryAt: null,
+              processingStartedAt: null,
+              completedAt: new Date(),
+            },
+          });
+          await tx.paymentEvent.create({
+            data: {
+              paymentRequestId: payment.id,
+              userId: payment.userId,
+              type: PaymentEventType.FAILED,
+              fromStatus: PaymentRequestStatus.PROCESSING,
+              toStatus: PaymentRequestStatus.FAILED,
+              attempt,
+              metadata: {
+                failureType: PaymentFailureType.BUSINESS,
+                reason: 'INSUFFICIENT_BALANCE',
+              },
+            },
+          });
+          return {
+            kind: 'failed' as const,
+            failureType: PaymentFailureType.BUSINESS,
+            reason: 'Insufficient balance',
+            retryable: false,
+          };
+        }
+
+        const balanceRow = await tx.user.findUnique({
+          where: { id: payment.userId },
+          select: { balance: true },
+        });
+        const balanceAfter = balanceRow?.balance ?? 0n;
+
+        await tx.transaction.create({
+          data: {
+            userId: payment.userId,
+            paymentRequestId: payment.id,
+            type: TransactionType.DEBIT,
+            amount: payment.amount,
+            balanceAfter,
+            reference: payment.reference,
+            description: payment.description,
+          },
+        });
+
+        await tx.paymentRequest.update({
+          where: { id: payment.id },
+          data: {
+            status: PaymentRequestStatus.SUCCEEDED,
+            failureType: null,
+            failureReason: null,
+            nextRetryAt: null,
+            processingStartedAt: null,
+            completedAt: new Date(),
+          },
+        });
+
+        await tx.paymentEvent.create({
+          data: {
+            paymentRequestId: payment.id,
+            userId: payment.userId,
+            type: PaymentEventType.SUCCEEDED,
+            fromStatus: PaymentRequestStatus.PROCESSING,
+            toStatus: PaymentRequestStatus.SUCCEEDED,
+            attempt,
+            metadata: {
+              amount: payment.amount.toString(),
+              balanceAfter: balanceAfter.toString(),
+            },
+          },
+        });
+
+        return { kind: 'succeeded' as const };
+      });
+
+      if (result.kind === 'succeeded') {
+        this.logger.log(`Payment ${paymentRequestId} succeeded`);
+      } else if (result.kind === 'failed') {
+        this.logger.warn(
+          `Payment ${paymentRequestId} failed (${result.failureType}, retryable=${result.retryable}): ${result.reason}`,
+        );
+      } else {
+        this.logger.debug(
+          `Payment ${paymentRequestId} settlement skipped: ${result.reason}`,
+        );
+      }
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Settlement error for payment ${paymentRequestId}: ${message}`,
+      );
+      await this.markSettlementError(
+        paymentRequestId,
+        userId,
+        attempt,
+        message,
+      );
+      return {
+        kind: 'failed',
+        failureType: PaymentFailureType.TECHNICAL,
+        reason: message,
+        retryable: true,
+      };
+    }
+  }
+
+  private async markSettlementError(
+    paymentRequestId: string,
+    userId: string,
+    attempt: number,
+    reason: string,
+  ): Promise<void> {
+    const maxAttempts = this.config.get<number>('PAYMENT_MAX_ATTEMPTS', 4);
+    const retryable = attempt < maxAttempts;
+    const nextRetryAt = retryable ? this.computeNextRetryAt(attempt) : null;
+    const terminal = !retryable;
+    const toStatus = terminal
+      ? PaymentRequestStatus.FAILED
+      : PaymentRequestStatus.PENDING;
+
+    await this.prisma
+      .$transaction(async (tx) => {
+        const current = await tx.paymentRequest.findUnique({
+          where: { id: paymentRequestId },
+          select: { status: true },
+        });
+        if (!current || current.status !== PaymentRequestStatus.PROCESSING) {
+          return;
+        }
+
+        await tx.paymentRequest.update({
+          where: { id: paymentRequestId },
+          data: {
+            status: toStatus,
+            failureType: PaymentFailureType.TECHNICAL,
+            failureReason: `Settlement error: ${reason}`.slice(0, 255),
+            nextRetryAt,
+            processingStartedAt: null,
+            completedAt: terminal ? new Date() : null,
+          },
+        });
+        await tx.paymentEvent.create({
+          data: {
+            paymentRequestId,
+            userId,
+            type: terminal
+              ? PaymentEventType.FAILED
+              : PaymentEventType.RETRY_TRIGGERED,
+            fromStatus: PaymentRequestStatus.PROCESSING,
+            toStatus,
+            attempt,
+            metadata: { error: reason, retryable },
+          },
+        });
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(
+          `Failed to mark settlement error for ${paymentRequestId}: ${msg}`,
+        );
+      });
   }
 }
