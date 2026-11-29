@@ -125,39 +125,42 @@ export async function reapStrandedQueued(
   let requeued = 0;
   for (const row of stranded) {
     try {
-      const claimed = await prisma.paymentRequest.updateMany({
-        where: {
-          id: row.id,
-          status: PaymentRequestStatus.QUEUED,
-          queuedAt: { lt: cutoff },
-        },
-        data: {
-          queuedAt: new Date(),
-        },
-      });
-      if (claimed.count !== 1) continue;
-
-      await prisma.outboxMessage.create({
-        data: {
-          aggregateType: 'payment_request',
-          aggregateId: row.id,
-          eventType: OUTBOX_EVENT.PAYMENT_REQUEST_CREATED,
-          payload: {
+      const claimed = await prisma.$transaction(async (tx) => {
+        const result = await tx.paymentRequest.updateMany({
+          where: {
             id: row.id,
-            userId: row.userId,
-            amount: row.amount.toString(),
-            reference: row.reference,
-            description: row.description ?? null,
-            idempotencyKey: row.idempotencyKey,
-            status: row.status,
-            attempts: row.attempts,
-            createdAt: row.createdAt.toISOString(),
+            status: PaymentRequestStatus.QUEUED,
+            queuedAt: { lt: cutoff },
           },
-          status: OutboxStatus.PENDING,
-        },
-      });
+          data: {
+            queuedAt: new Date(),
+          },
+        });
+        if (result.count !== 1) return 0;
 
-      requeued += 1;
+        await tx.outboxMessage.create({
+          data: {
+            aggregateType: 'payment_request',
+            aggregateId: row.id,
+            eventType: OUTBOX_EVENT.PAYMENT_REQUEST_CREATED,
+            payload: {
+              id: row.id,
+              userId: row.userId,
+              amount: row.amount.toString(),
+              reference: row.reference,
+              description: row.description ?? null,
+              idempotencyKey: row.idempotencyKey,
+              status: row.status,
+              attempts: row.attempts,
+              createdAt: row.createdAt.toISOString(),
+            },
+            status: OutboxStatus.PENDING,
+          },
+        });
+
+        return 1;
+      });
+      requeued += claimed;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error(

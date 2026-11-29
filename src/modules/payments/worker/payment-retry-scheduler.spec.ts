@@ -21,7 +21,10 @@ function makePrisma(rows: any[]): PrismaService {
   return {
     paymentRequest,
     outboxMessage: { create: vi.fn().mockResolvedValue({}) },
-    $transaction: vi.fn(async (cb: any) => cb({ paymentRequest })),
+    $transaction: vi.fn(async (cb: any) => cb({
+      paymentRequest,
+      outboxMessage: { create: vi.fn().mockResolvedValue({}) },
+    })),
     user: { findUnique: vi.fn() },
     transaction: { findFirst: vi.fn(), count: vi.fn() },
     balanceEntry: { findMany: vi.fn() },
@@ -83,8 +86,11 @@ describe('reapStrandedQueued', () => {
     const prisma = makePrisma(rows);
     // findMany only returns stale rows (DB filters by queuedAt < cutoff).
     prisma.paymentRequest.findMany = vi.fn().mockResolvedValue([rows[0]]);
-    const updateMany = prisma.paymentRequest.updateMany as any;
-    updateMany.mockResolvedValue({ count: 1 });
+    const txOutboxCreate = vi.fn().mockResolvedValue({});
+    prisma.$transaction = vi.fn(async (cb: any) => cb({
+      paymentRequest: prisma.paymentRequest,
+      outboxMessage: { create: txOutboxCreate },
+    }));
 
     const requeued = await reapStrandedQueued(
       prisma as any,
@@ -92,7 +98,7 @@ describe('reapStrandedQueued', () => {
       logger as any,
     );
     expect(requeued).toBe(1);
-    expect(prisma.outboxMessage.create).toHaveBeenCalledTimes(1);
+    expect(txOutboxCreate).toHaveBeenCalledTimes(1);
   });
 
   it('does not requeue fresh QUEUED payments', async () => {

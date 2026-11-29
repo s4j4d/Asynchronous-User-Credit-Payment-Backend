@@ -7,9 +7,13 @@ import { PAYMENTS_QUEUE } from '../outbox/constants/outbox.constants.ts';
 import type { SettlementResult } from './types/payment-process.types.ts';
 import { claimPayment } from './worker/payment-claimer.ts';
 import { parseMessage } from './utils/payment-message.utils.ts';
+import { retryTransient } from './utils/payment-retry-utils.utils.ts';
 import { settlePayment } from './worker/payment-settler.ts';
 import { reapStaleProcessing } from './worker/payment-reaper.ts';
-import { scheduleDueRetries, reapStrandedQueued } from './worker/payment-retry-scheduler.ts';
+import {
+  scheduleDueRetries,
+  reapStrandedQueued,
+} from './worker/payment-retry-scheduler.ts';
 
 @Injectable()
 export class PaymentsWorkerService {
@@ -17,7 +21,9 @@ export class PaymentsWorkerService {
   private consumer: { cancel: () => Promise<void> } | undefined;
   private reaperTimer: NodeJS.Timeout | undefined;
   private retryTimer: NodeJS.Timeout | undefined;
+  private strandedTimer: NodeJS.Timeout | undefined;
   private retryPolling = false;
+  private strandedPolling = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,6 +65,18 @@ export class PaymentsWorkerService {
 
     await this.scheduleDueRetries();
     this.logger.log(`Payments worker started (payments consumer active)`);
+
+    const strandedIntervalMs = this.config.get<number>(
+      'PAYMENT_STRANDED_REAP_INTERVAL_MS',
+      60_000,
+    );
+    this.strandedTimer = setInterval(() => {
+      void this.scheduleStrandedReap().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Stranded QUEUED sweep failed: ${message}`);
+      });
+    }, strandedIntervalMs);
+    this.strandedTimer.unref?.();
   }
 
   async stop(): Promise<void> {
@@ -72,6 +90,10 @@ export class PaymentsWorkerService {
     }
     // Wait for a running retry sweep before cancelling the consumer.
     while (this.retryPolling) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // Wait for a running stranded QUEUED sweep before cancelling the consumer.
+    while (this.strandedPolling) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     if (this.consumer) {
@@ -88,10 +110,9 @@ export class PaymentsWorkerService {
       throw new Error('Message has no payment request id');
     }
 
-    const claimed = await claimPayment(
-      this.prisma,
-      paymentRequestId,
-      envelope,
+    const claimed = await retryTransient(
+      () => claimPayment(this.prisma, paymentRequestId, envelope),
+      this.logger,
     );
 
     if (claimed.kind === 'claimed') {
@@ -162,5 +183,15 @@ export class PaymentsWorkerService {
 
   async reapStrandedQueued(): Promise<number> {
     return reapStrandedQueued(this.prisma, this.config, this.logger);
+  }
+
+  async scheduleStrandedReap(): Promise<number> {
+    if (this.strandedPolling) return 0;
+    this.strandedPolling = true;
+    try {
+      return reapStrandedQueued(this.prisma, this.config, this.logger);
+    } finally {
+      this.strandedPolling = false;
+    }
   }
 }
