@@ -30,7 +30,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env'],
+      envFilePath: ['../.env'],
       load: [appConfig, databaseConfig, redisConfig, rabbitmqConfig],
       validationSchema: envValidationSchema,
     }),
