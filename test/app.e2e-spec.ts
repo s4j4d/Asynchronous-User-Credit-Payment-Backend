@@ -1,4 +1,8 @@
 import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
   INestApplication,
   Logger,
   StandardSchemaValidationPipe,
@@ -169,6 +173,25 @@ async function flushRedis(app: INestApplication<App>): Promise<void> {
   await flush?.call(client);
 }
 
+@Catch()
+class E2eLogExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse();
+    if (exception instanceof HttpException) {
+      const status = exception.getStatus();
+      response.status(status).json(exception.getResponse());
+      return;
+    }
+    // eslint-disable-next-line no-console
+    console.error('[e2e] unhandled exception', exception);
+    const message =
+      exception instanceof Error ? exception.message : String(exception);
+    const stack = exception instanceof Error ? exception.stack : undefined;
+    response.status(500).json({ statusCode: 500, message, stack });
+  }
+}
+
 async function boot(): Promise<Ctx> {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
@@ -177,6 +200,7 @@ async function boot(): Promise<Ctx> {
   const app: INestApplication<App> = moduleRef.createNestApplication();
   app.setGlobalPrefix('api', { exclude: ['health', 'health/(.*)'] });
   app.useGlobalPipes(new StandardSchemaValidationPipe({ transform: true }));
+  app.useGlobalFilters(new E2eLogExceptionFilter());
   await app.init();
 
   const prisma = app.get(PrismaService);
