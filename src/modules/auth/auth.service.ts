@@ -45,9 +45,9 @@ export class AuthService {
   private readonly expiresInSeconds: number;
 
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly jwtService: JwtService,
-    private readonly passwordHasher: PasswordHasher,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(JwtService) private readonly jwtService: JwtService,
+    @Inject(PasswordHasher) private readonly passwordHasher: PasswordHasher,
     @Inject(ConfigService) private readonly configService: ConfigService,
   ) {
     this.jwtSecret = this.configService.get<string>('app.jwt.secret', 'jsdhfkjshdfkjhskdfhjkhkshdf');

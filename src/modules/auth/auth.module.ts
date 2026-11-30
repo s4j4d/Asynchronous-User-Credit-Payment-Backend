@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AuthController } from './auth.controller.ts';
 import { AuthService } from './auth.service.ts';
 import { JwtAccessProvider } from './jwt-access.provider.ts';
@@ -12,6 +13,7 @@ import { AuthenticatedUserPolicy } from './policies/user.policy.ts';
   providers: [
     AuthService,
     JwtAccessProvider,
+    PasswordHasher,
     AdminPolicy,
     AuthenticatedUserPolicy,
   ],
