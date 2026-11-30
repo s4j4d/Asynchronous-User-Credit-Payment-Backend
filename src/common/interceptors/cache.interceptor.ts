@@ -2,6 +2,7 @@ import {
   CallHandler,
   ExecutionContext,
   Injectable,
+  Inject,
   Logger,
   NestInterceptor,
 } from '@nestjs/common';
@@ -18,9 +19,9 @@ export class CacheInterceptor implements NestInterceptor {
   private readonly logger = new Logger(CacheInterceptor.name);
 
   constructor(
-    private readonly redis: RedisService,
-    private readonly config: ConfigService,
-    private readonly reflector: Reflector,
+    @Inject(RedisService) private readonly redis: RedisService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {

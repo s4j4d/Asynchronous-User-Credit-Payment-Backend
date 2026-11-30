@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Inject,
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,9 +19,9 @@ export class ThrottleGuard implements CanActivate {
   private readonly logger = new Logger(ThrottleGuard.name);
 
   constructor(
-    private readonly redis: RedisService,
-    private readonly config: ConfigService,
-    private readonly reflector: Reflector,
+    @Inject(RedisService) private readonly redis: RedisService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

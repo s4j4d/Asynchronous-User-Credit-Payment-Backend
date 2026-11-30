@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
 import { RabbitmqService } from '../../../common/rabbitmq/rabbitmq.service.ts';
 
 @Injectable()
 export class RabbitmqHealthIndicator {
   constructor(
-    private readonly rabbitmq: RabbitmqService,
-    private readonly healthIndicatorService: HealthIndicatorService,
+    @Inject(RabbitmqService) private readonly rabbitmq: RabbitmqService,
+    @Inject(HealthIndicatorService) private readonly healthIndicatorService: HealthIndicatorService,
   ) {}
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {

@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Inject,
   Logger,
   OnModuleDestroy,
 } from '@nestjs/common';
@@ -22,9 +23,9 @@ export class OutboxPublisherService implements OnModuleDestroy {
   private enabled = true;
 
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly rabbitmq: RabbitmqService,
-    private readonly config: ConfigService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(RabbitmqService) private readonly rabbitmq: RabbitmqService,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   async start(): Promise<void> {

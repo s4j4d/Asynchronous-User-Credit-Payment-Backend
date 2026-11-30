@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Inject,
   Logger,
   OnModuleDestroy,
   OnModuleInit,
@@ -46,7 +47,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private publishChannel: ConfirmChannel | undefined;
   private topologyReady = false;
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly configService: ConfigService) {}
 
   async onModuleInit(): Promise<void> {
     // Lazy connection: health checks and publishers/consumers connect on demand.

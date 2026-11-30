@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -20,10 +20,10 @@ export class JwtAccessProvider extends AuthenticationProvider<
   private readonly jwtSecret: string;
 
   constructor(
-    private readonly jwtService: JwtService,
-    private readonly prisma: PrismaService,
-    private readonly configService: ConfigService,
-    registry: AuthenticationRegistry,
+    @Inject(JwtService) private readonly jwtService: JwtService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ConfigService) private readonly configService: ConfigService,
+    @Inject(AuthenticationRegistry) registry: AuthenticationRegistry,
   ) {
     super();
     this.jwtSecret = this.configService.get<string>('app.jwt.secret', '');

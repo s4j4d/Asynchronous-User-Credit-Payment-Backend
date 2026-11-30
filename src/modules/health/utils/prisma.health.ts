@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { HealthIndicatorResult, HealthIndicatorService } from '@nestjs/terminus';
 import { PrismaService } from '../../../common/db/prisma.service.ts';
 
 @Injectable()
 export class PrismaHealthIndicator {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly healthIndicatorService: HealthIndicatorService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(HealthIndicatorService) private readonly healthIndicatorService: HealthIndicatorService,
   ) {}
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {

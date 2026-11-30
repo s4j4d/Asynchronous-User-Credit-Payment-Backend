@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -47,7 +48,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly passwordHasher: PasswordHasher,
-    private readonly configService: ConfigService,
+    @Inject(ConfigService) private readonly configService: ConfigService,
   ) {
     this.jwtSecret = this.configService.get<string>('app.jwt.secret', 'jsdhfkjshdfkjhskdfhjkhkshdf');
     this.jwtExpiresIn = this.configService.get<string>('app.jwt.expiresIn', '1h');

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ConsumeMessage } from 'amqplib';
 import { PrismaService } from '../../common/db/prisma.service.ts';
@@ -31,9 +31,9 @@ export class PaymentsWorkerService {
     createPaymentWorkerTimers();
 
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly rabbitmq: RabbitmqService,
-    private readonly config: ConfigService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(RabbitmqService) private readonly rabbitmq: RabbitmqService,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   async start(): Promise<void> {

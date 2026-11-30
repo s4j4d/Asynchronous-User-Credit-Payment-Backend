@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Inject,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
@@ -28,7 +29,7 @@ function toUserResponse(user: UserRow): UserResponseDto {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async getMe(userId: string): Promise<UserResponseDto> {
     const user = await this.prisma.user.findUnique({
