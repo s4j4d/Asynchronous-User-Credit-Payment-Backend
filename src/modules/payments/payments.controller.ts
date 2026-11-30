@@ -49,7 +49,7 @@ export class PaymentsController {
   @Post()
   @Can(AuthenticatedUserPolicy, 'access')
   @UseGuards(ThrottleGuard)
-  @Throttle({ scope: 'payment', limit: 30, ttlMs: 60_000 })
+  @Throttle({ scope: 'payment' })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Submit a payment request (idempotent)',
