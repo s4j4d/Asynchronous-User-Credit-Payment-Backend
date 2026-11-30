@@ -57,12 +57,17 @@ dotenv.config({ path: '.env', override: true });
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 90_000 });
 
 function prepareDatabase(): void {
-  execSync('npx prisma generate', {
+  execSync('npx prisma migrate reset --force --skip-seed', {
     stdio: 'inherit',
     env: process.env,
     cwd: process.cwd(),
   });
-  execSync('npx prisma migrate reset --force --skip-seed', {
+  execSync('npx prisma migrate dev --name init', {
+    stdio: 'inherit',
+    env: process.env,
+    cwd: process.cwd(),
+  });
+  execSync('npx prisma migrate deploy', {
     stdio: 'inherit',
     env: process.env,
     cwd: process.cwd(),
