@@ -1,6 +1,3 @@
--- CreateSchema
-CREATE SCHEMA IF NOT EXISTS "public";
-
 -- CreateEnum
 CREATE TYPE "UserRole" AS ENUM ('USER', 'ADMIN');
 
@@ -40,11 +37,13 @@ CREATE TABLE "payment_requests" (
     "reference" VARCHAR(255) NOT NULL,
     "description" TEXT,
     "idempotency_key" VARCHAR(255) NOT NULL,
+    "request_payload_hash" VARCHAR(64),
     "status" "PaymentRequestStatus" NOT NULL DEFAULT 'PENDING',
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "failure_type" "PaymentFailureType",
     "failure_reason" VARCHAR(255),
     "next_retry_at" TIMESTAMPTZ(3),
+    "queued_at" TIMESTAMPTZ(3),
     "processing_started_at" TIMESTAMPTZ(3),
     "completed_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -63,6 +62,7 @@ CREATE TABLE "transactions" (
     "balance_after" BIGINT NOT NULL,
     "reference" VARCHAR(255),
     "description" TEXT,
+    "idempotency_key" VARCHAR(255),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "transactions_pkey" PRIMARY KEY ("id")
@@ -145,6 +145,9 @@ CREATE INDEX "transactions_payment_request_id_idx" ON "transactions"("payment_re
 CREATE UNIQUE INDEX "transactions_payment_request_id_type_key" ON "transactions"("payment_request_id", "type");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "transactions_idempotency_key_key" ON "transactions"("idempotency_key");
+
+-- CreateIndex
 CREATE INDEX "payment_events_payment_request_id_created_at_idx" ON "payment_events"("payment_request_id", "created_at");
 
 -- CreateIndex
@@ -176,41 +179,3 @@ ALTER TABLE "payment_events" ADD CONSTRAINT "payment_events_user_id_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "outbox_messages" ADD CONSTRAINT "outbox_messages_aggregate_id_fkey" FOREIGN KEY ("aggregate_id") REFERENCES "payment_requests"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
-
--- ---------------------------------------------------------------------------
--- Domain invariants that Prisma cannot express declaratively.
--- ---------------------------------------------------------------------------
-
--- Non-negative user balance.
-ALTER TABLE "users"
-  ADD CONSTRAINT "users_balance_non_negative_chk"
-  CHECK ("balance" >= 0);
-
--- Positive money amounts.
-ALTER TABLE "payment_requests"
-  ADD CONSTRAINT "payment_requests_amount_positive_chk"
-  CHECK ("amount" > 0);
-
-ALTER TABLE "transactions"
-  ADD CONSTRAINT "transactions_amount_positive_chk"
-  CHECK ("amount" > 0);
-
--- Balance after transaction must be representable and non-negative.
-ALTER TABLE "transactions"
-  ADD CONSTRAINT "transactions_balance_after_non_negative_chk"
-  CHECK ("balance_after" >= 0);
-
--- Attempts must be non-negative.
-ALTER TABLE "payment_requests"
-  ADD CONSTRAINT "payment_requests_attempts_non_negative_chk"
-  CHECK ("attempts" >= 0);
-
-ALTER TABLE "outbox_messages"
-  ADD CONSTRAINT "outbox_messages_attempts_non_negative_chk"
-  CHECK ("attempts" >= 0);
-
--- Outbox aggregate type guard for the initial payment flow.
-ALTER TABLE "outbox_messages"
-  ADD CONSTRAINT "outbox_messages_aggregate_type_chk"
-  CHECK ("aggregate_type" IN ('payment_request'));
