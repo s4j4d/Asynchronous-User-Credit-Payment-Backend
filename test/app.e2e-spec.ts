@@ -33,6 +33,7 @@ import { claimPayment } from '../src/modules/payments/worker/payment-claimer.ts'
 import { settlePayment } from '../src/modules/payments/worker/payment-settler.ts';
 import { AdminReportQueryDto } from '../src/modules/reports/dto/admin-report-query.dto.ts';
 import { ReportScopeSchema } from '../src/modules/reports/types/report-scope.ts';
+import dotenv from 'dotenv';
 
 
 /**
@@ -47,6 +48,7 @@ import { ReportScopeSchema } from '../src/modules/reports/types/report-scope.ts'
  * (see the notes next to reportDto for the parts that depend on your controllers).
  */
 
+dotenv.config({ path: '.env', override: true });
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 90_000 });
 
 // ---------------------------------------------------------------------------
