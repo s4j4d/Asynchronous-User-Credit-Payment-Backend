@@ -30,13 +30,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['../.env'],
-      load: [appConfig, databaseConfig, redisConfig, rabbitmqConfig],
-      validationSchema: envValidationSchema,
+      envFilePath: ['.env'],
+      load: [appConfig, databaseConfig, redisConfig, rabbitmqConfig]
     }),
     ObserveModule.forRoot({
-      appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
-      appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
+      appKey: process.env.OBSERVE_APP_KEY,
+      appSecret: process.env.OBSERVE_APP_SECRET,
       serviceId: 'tops-task',
     }),
     AuthenticationModule.forRoot({}),

@@ -8,8 +8,8 @@ export function getFailureSimulation(
   amount: bigint,
   rng: () => number = Math.random,
 ): { kind: 'ok' } | { kind: 'fail'; failureType: PaymentFailureType; reason: string; retryable: boolean } {
-  const failToken = config.get<string>('FAILURE_FAIL_TOKEN', 'FAIL');
-  const flakyToken = config.get<string>('FAILURE_FLAKY_TOKEN', 'FLAKY');
+  const failToken = config.get<string>('app.failure.failToken', 'FAIL');
+  const flakyToken = config.get<string>('app.failure.flakyToken', 'FLAKY');
   const haystack = `${reference} ${description ?? ''}`.toUpperCase();
 
   if (failToken && haystack.includes(failToken.toUpperCase())) {
@@ -29,10 +29,10 @@ export function getFailureSimulation(
     };
   }
 
-  const base = config.get<number>('FAILURE_RANDOM_BASE', 0.05);
-  const cap = config.get<number>('FAILURE_RANDOM_CAP', 0.6);
+  const base = config.get<number>('app.failure.randomBase', 0.05);
+  const cap = config.get<number>('app.failure.randomCap', 0.6);
   const divisor = config.get<number>(
-    'FAILURE_RANDOM_AMOUNT_DIVISOR',
+    'app.failure.randomAmountDivisor',
     100000,
   );
   const amountNumber = Number(amount);

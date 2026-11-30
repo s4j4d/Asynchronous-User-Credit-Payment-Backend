@@ -96,9 +96,9 @@ describe('OutboxPublisherService', () => {
     const config = {
       get: vi.fn((key: string, def?: any) => {
         const map: Record<string, any> = {
-          OUTBOX_BATCH_SIZE: 20,
-          OUTBOX_PUBLISH_MAX_ATTEMPTS: 3,
-          OUTBOX_POLL_INTERVAL_MS: 1000,
+          'app.outbox.batchSize': 20,
+          'app.outbox.publishMaxAttempts': 3,
+          'app.outbox.pollIntervalMs': 1000,
         };
         return map[key] ?? def;
       }),

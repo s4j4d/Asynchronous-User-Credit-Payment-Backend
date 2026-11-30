@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Inject } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -18,10 +18,10 @@ import { RabbitmqHealthIndicator } from './utils/rabbitmq.health.ts';
 @Controller('health')
 export class HealthController {
   constructor(
-    private readonly health: HealthCheckService,
-    private readonly prismaHealth: PrismaHealthIndicator,
-    private readonly redisHealth: RedisHealthIndicator,
-    private readonly rabbitmqHealth: RabbitmqHealthIndicator,
+    @Inject(HealthCheckService) private readonly health: HealthCheckService,
+    @Inject(PrismaHealthIndicator) private readonly prismaHealth: PrismaHealthIndicator,
+    @Inject(RedisHealthIndicator) private readonly redisHealth: RedisHealthIndicator,
+    @Inject(RabbitmqHealthIndicator) private readonly rabbitmqHealth: RabbitmqHealthIndicator,
   ) {}
 
   @Get('live')

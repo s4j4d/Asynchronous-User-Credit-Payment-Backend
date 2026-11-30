@@ -31,7 +31,7 @@ export class OutboxPublisherService implements OnModuleDestroy {
     if (this.timer) return;
     this.enabled = true;
     const intervalMs = this.config.get<number>(
-      'OUTBOX_POLL_INTERVAL_MS',
+      'app.outbox.pollIntervalMs',
       1000,
     );
     this.timer = setInterval(() => {
@@ -61,9 +61,9 @@ export class OutboxPublisherService implements OnModuleDestroy {
     if (!this.enabled || this.polling) return 0;
     this.polling = true;
     try {
-      const batchSize = this.config.get<number>('OUTBOX_BATCH_SIZE', 20);
+      const batchSize = this.config.get<number>('app.outbox.batchSize', 20);
       const maxAttempts = this.config.get<number>(
-        'OUTBOX_PUBLISH_MAX_ATTEMPTS',
+        'app.outbox.publishMaxAttempts',
         10,
       );
       const messages = await this.claimBatch(batchSize);

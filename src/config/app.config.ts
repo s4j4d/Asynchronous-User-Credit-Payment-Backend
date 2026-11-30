@@ -14,7 +14,7 @@ export default registerAs('app', () => ({
   apiPrefix: process.env.API_PREFIX ?? 'api',
   logLevel: process.env.LOG_LEVEL ?? 'info',
   jwt: {
-    secret: process.env.JWT_SECRET ?? '',
+    secret: process.env.JWT_SECRET ?? 'kljshdfkjshdfkjhskdjhbnfkjshfkjhsdf',
     expiresIn: process.env.JWT_EXPIRES_IN ?? '1h',
   },
   throttle: {
@@ -43,6 +43,14 @@ export default registerAs('app', () => ({
     ),
     reaperIntervalMs: Number.parseInt(
       process.env.PAYMENT_REAPER_INTERVAL_MS ?? '30000',
+      10,
+    ),
+    retryPollMs: Number.parseInt(
+      process.env.PAYMENT_RETRY_POLL_MS ?? '5000',
+      10,
+    ),
+    strandedReapIntervalMs: Number.parseInt(
+      process.env.PAYMENT_STRANDED_REAP_INTERVAL_MS ?? '60000',
       10,
     ),
   },

@@ -49,7 +49,7 @@ export class AuthService {
     private readonly passwordHasher: PasswordHasher,
     private readonly configService: ConfigService,
   ) {
-    this.jwtSecret = this.configService.get<string>('app.jwt.secret', '');
+    this.jwtSecret = this.configService.get<string>('app.jwt.secret', 'jsdhfkjshdfkjhskdfhjkhkshdf');
     this.jwtExpiresIn = this.configService.get<string>('app.jwt.expiresIn', '1h');
     this.expiresInSeconds = parseDurationToSeconds(this.jwtExpiresIn, 3600);
   }

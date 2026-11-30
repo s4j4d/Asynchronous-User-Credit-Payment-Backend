@@ -26,7 +26,7 @@ export function startReaperTimer(
   logger: Logger,
 ): void {
   const intervalMs = config.get<number>(
-    'PAYMENT_REAPER_INTERVAL_MS',
+    'app.payment.reaperIntervalMs',
     30_000,
   );
   timers.reaperTimer = setInterval(() => {
@@ -45,7 +45,7 @@ export function startRetryTimer(
   logger: Logger,
 ): void {
   const intervalMs = config.get<number>(
-    'PAYMENT_RETRY_POLL_MS',
+    'app.payment.retryPollMs',
     5_000,
   );
   timers.retryTimer = setInterval(() => {
@@ -64,7 +64,7 @@ export function startStrandedTimer(
   logger: Logger,
 ): void {
   const intervalMs = config.get<number>(
-    'PAYMENT_STRANDED_REAP_INTERVAL_MS',
+    'app.payment.strandedReapIntervalMs',
     60_000,
   );
   timers.strandedTimer = setInterval(() => {

@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Inject,
   Query,
   UseGuards,
   UseInterceptors,
@@ -30,7 +31,7 @@ import { AdminReportResponseDto } from './dto/admin-report-response.dto.ts';
 @ApiBearerAuth()
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly reportsService: ReportsService) {}
+  constructor(@Inject(ReportsService) private readonly reportsService: ReportsService) {}
 
   @Get()
   @Can(AdminPolicy, 'administer')
