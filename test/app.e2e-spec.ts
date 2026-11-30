@@ -1386,10 +1386,15 @@ describe('database constraints (the last line of defence)', () => {
 
   it('a ledger amount must be positive', async () => {
     const ctx = getCtx();
-    const { admin, alice } = await world(ctx);
-    await fundOk(ctx, admin, alice, 100, 'ledger-positive');
-    const row = await ctx.prisma.transaction.findFirstOrThrow({
-      where: { userId: alice.id },
+    const { alice } = await world(ctx);
+    const row = await ctx.prisma.transaction.create({
+      data: {
+        userId: alice.id,
+        type: TransactionType.CREDIT,
+        amount: 100n,
+        balanceAfter: 100n,
+        idempotencyKey: 'ledger-positive',
+      },
     });
     await expect(
       ctx.prisma.transaction.update({ where: { id: row.id }, data: { amount: 0n } }),
