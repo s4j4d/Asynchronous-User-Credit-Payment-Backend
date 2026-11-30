@@ -1414,10 +1414,18 @@ describe('database constraints (the last line of defence)', () => {
     });
   });
 
-  it('the database refuses a second CREDIT with the same idempotency key', async () => {
+  it('the database refuses a second transaction with the same idempotency key', async () => {
     const ctx = getCtx();
-    const { admin, alice } = await world(ctx);
-    await fundOk(ctx, admin, alice, 100, 'ledger-unique');
+    const { alice } = await world(ctx);
+    await ctx.prisma.transaction.create({
+      data: {
+        userId: alice.id,
+        type: TransactionType.CREDIT,
+        amount: 100n,
+        balanceAfter: 100n,
+        idempotencyKey: 'ledger-unique',
+      },
+    });
     await expect(
       ctx.prisma.transaction.create({
         data: {
