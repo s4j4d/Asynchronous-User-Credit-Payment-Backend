@@ -179,3 +179,12 @@ ALTER TABLE "payment_events" ADD CONSTRAINT "payment_events_user_id_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "outbox_messages" ADD CONSTRAINT "outbox_messages_aggregate_id_fkey" FOREIGN KEY ("aggregate_id") REFERENCES "payment_requests"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddCheck
+ALTER TABLE "users" ADD CONSTRAINT "users_balance_non_negative" CHECK ("balance" >= 0);
+
+-- AddCheck
+ALTER TABLE "payment_requests" ADD CONSTRAINT "payment_requests_amount_positive" CHECK ("amount" > 0);
+
+-- AddCheck
+ALTER TABLE "transactions" ADD CONSTRAINT "transactions_amount_positive" CHECK ("amount" > 0);
