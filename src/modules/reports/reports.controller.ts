@@ -1,8 +1,8 @@
 import {
   Controller,
-  Get,
   Inject,
   Query,
+  QueryMethod,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -33,7 +33,7 @@ import { AdminReportResponseDto } from './dto/admin-report-response.dto.ts';
 export class ReportsController {
   constructor(@Inject(ReportsService) private readonly reportsService: ReportsService) {}
 
-  @Get()
+  @QueryMethod()
   @Can(AdminPolicy, 'administer')
   @UseGuards(ThrottleGuard)
   @UseInterceptors(CacheInterceptor)

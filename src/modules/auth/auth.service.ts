@@ -33,6 +33,16 @@ export class AuthService {
   ) {
     this.jwtSecret = this.configService.getOrThrow<string>('app.jwt.secret');
     this.jwtExpiresIn = this.configService.get<string>('app.jwt.expiresIn', '1h');
+    this.expiresInSeconds = this.parseExpiresInSeconds(this.jwtExpiresIn);
+  }
+
+  private parseExpiresInSeconds(value: string): number {
+    const match = /^(\d+)([smhd])?$/.exec(value.trim());
+    if (!match) return 3600;
+    const amount = Number(match[1]);
+    const unit = match[2] ?? 's';
+    const multipliers: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+    return amount * (multipliers[unit] ?? 1);
   }
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {

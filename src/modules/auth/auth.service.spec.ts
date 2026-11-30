@@ -47,6 +47,15 @@ describe('AuthService', () => {
         };
         return values[key] ?? fallback;
       }),
+      getOrThrow: vi.fn((key: string) => {
+        const values: Record<string, unknown> = {
+          'app.jwt.secret': 'test-secret-that-is-long-enough',
+          'app.jwt.expiresIn': '1h',
+        };
+        const value = values[key];
+        if (value === undefined) throw new Error(`Missing config: ${key}`);
+        return value;
+      }),
     } as unknown as ConfigService;
 
     service = new AuthService(
