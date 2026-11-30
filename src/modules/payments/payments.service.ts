@@ -26,58 +26,12 @@ import {
   PaymentDlqEntryDto,
   PaymentDlqListResponseDto,
 } from './dto/payment-retry.dto.ts';
-import type { PaymentRequestRow } from './types/payment-request-row.types.ts';
 import { computeNextRetryAt } from './utils/payment-retry-utils.utils.ts';
-
-function toPaymentResponse(row: PaymentRequestRow): PaymentRequestDto {
-  return {
-    id: row.id,
-    userId: row.userId,
-    amount: row.amount.toString(),
-    reference: row.reference,
-    description: row.description ?? null,
-    idempotencyKey: row.idempotencyKey,
-    requestPayloadHash: row.requestPayloadHash ?? null,
-    status: row.status,
-    attempts: row.attempts,
-    failureType: row.failureType ?? null,
-    failureReason: row.failureReason ?? null,
-    nextRetryAt: row.nextRetryAt ?? null,
-    processingStartedAt: row.processingStartedAt ?? null,
-    completedAt: row.completedAt ?? null,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function sha256Hex(input: string): string {
-  return require('crypto').createHash('sha256').update(input).digest('hex');
-}
-
-function payloadHash(dto: CreatePaymentRequestDto): string {
-  return sha256Hex(
-    `${dto.amount}|${dto.reference}|${dto.description ?? ''}|${dto.idempotencyKey}`,
-  );
-}
-
-const REQUEST_SELECT = {
-  id: true,
-  userId: true,
-  amount: true,
-  reference: true,
-  description: true,
-  idempotencyKey: true,
-  requestPayloadHash: true,
-  status: true,
-  attempts: true,
-  failureType: true,
-  failureReason: true,
-  nextRetryAt: true,
-  processingStartedAt: true,
-  completedAt: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
+import {
+  payloadHash,
+  REQUEST_SELECT,
+  toPaymentResponse,
+} from './utils/payment-response.utils.ts';
 
 @Injectable()
 export class PaymentsService {

@@ -8,6 +8,14 @@ import type { SettlementResult } from './types/payment-process.types.ts';
 import { claimPayment } from './worker/payment-claimer.ts';
 import { parseMessage } from './utils/payment-message.utils.ts';
 import { retryTransient } from './utils/payment-retry-utils.utils.ts';
+import {
+  createPaymentWorkerTimers,
+  stopPaymentWorkerTimers,
+  startReaperTimer,
+  startRetryTimer,
+  startStrandedTimer,
+  type PaymentWorkerTimers,
+} from './utils/payment-worker-timers.utils.ts';
 import { settlePayment } from './worker/payment-settler.ts';
 import { reapStaleProcessing } from './worker/payment-reaper.ts';
 import {
@@ -19,11 +27,8 @@ import {
 export class PaymentsWorkerService {
   private readonly logger = new Logger(PaymentsWorkerService.name);
   private consumer: { cancel: () => Promise<void> } | undefined;
-  private reaperTimer: NodeJS.Timeout | undefined;
-  private retryTimer: NodeJS.Timeout | undefined;
-  private strandedTimer: NodeJS.Timeout | undefined;
-  private retryPolling = false;
-  private strandedPolling = false;
+  private readonly timers: PaymentWorkerTimers =
+    createPaymentWorkerTimers();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -39,63 +44,33 @@ export class PaymentsWorkerService {
     );
     this.logger.log(`Payments worker consuming ${PAYMENTS_QUEUE.PROCESS}`);
 
-    const reaperIntervalMs = this.config.get<number>(
-      'PAYMENT_REAPER_INTERVAL_MS',
-      30_000,
+    startReaperTimer(
+      this.timers,
+      this.config,
+      () => this.reapStaleProcessing(),
+      this.logger,
     );
-    this.reaperTimer = setInterval(() => {
-      void this.reapStaleProcessing().catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Reaper sweep failed: ${message}`);
-      });
-    }, reaperIntervalMs);
-    this.reaperTimer.unref?.();
 
-    const retryIntervalMs = this.config.get<number>(
-      'PAYMENT_RETRY_POLL_MS',
-      5_000,
+    startRetryTimer(
+      this.timers,
+      this.config,
+      () => this.scheduleDueRetries(),
+      this.logger,
     );
-    this.retryTimer = setInterval(() => {
-      void this.scheduleDueRetries().catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Retry sweep failed: ${message}`);
-      });
-    }, retryIntervalMs);
-    this.retryTimer.unref?.();
 
     await this.scheduleDueRetries();
     this.logger.log(`Payments worker started (payments consumer active)`);
 
-    const strandedIntervalMs = this.config.get<number>(
-      'PAYMENT_STRANDED_REAP_INTERVAL_MS',
-      60_000,
+    startStrandedTimer(
+      this.timers,
+      this.config,
+      () => this.scheduleStrandedReap(),
+      this.logger,
     );
-    this.strandedTimer = setInterval(() => {
-      void this.scheduleStrandedReap().catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Stranded QUEUED sweep failed: ${message}`);
-      });
-    }, strandedIntervalMs);
-    this.strandedTimer.unref?.();
   }
 
   async stop(): Promise<void> {
-    if (this.reaperTimer) {
-      clearInterval(this.reaperTimer);
-      this.reaperTimer = undefined;
-    }
-    if (this.retryTimer) {
-      clearInterval(this.retryTimer);
-      this.retryTimer = undefined;
-    }
-    // Wait for a running retry sweep before cancelling the consumer.
-    while (this.retryPolling) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    // Wait for a running stranded QUEUED sweep before cancelling the consumer.
-    while (this.strandedPolling) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await stopPaymentWorkerTimers(this.timers);
     if (this.consumer) {
       await this.consumer.cancel();
       this.consumer = undefined;
@@ -172,12 +147,12 @@ export class PaymentsWorkerService {
   }
 
   async scheduleDueRetries(): Promise<number> {
-    if (this.retryPolling) return 0;
-    this.retryPolling = true;
+    if (this.timers.retryPolling) return 0;
+    this.timers.retryPolling = true;
     try {
       return scheduleDueRetries(this.prisma, this.logger);
     } finally {
-      this.retryPolling = false;
+      this.timers.retryPolling = false;
     }
   }
 
@@ -186,12 +161,12 @@ export class PaymentsWorkerService {
   }
 
   async scheduleStrandedReap(): Promise<number> {
-    if (this.strandedPolling) return 0;
-    this.strandedPolling = true;
+    if (this.timers.strandedPolling) return 0;
+    this.timers.strandedPolling = true;
     try {
       return reapStrandedQueued(this.prisma, this.config, this.logger);
     } finally {
-      this.strandedPolling = false;
+      this.timers.strandedPolling = false;
     }
   }
 }
