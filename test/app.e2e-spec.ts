@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { execSync } from 'node:child_process';
 import {
   PaymentFailureType,
   PaymentRequestStatus,
@@ -50,6 +51,19 @@ import dotenv from 'dotenv';
 
 dotenv.config({ path: '.env', override: true });
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 90_000 });
+
+function prepareDatabase(): void {
+  execSync('npx prisma generate', {
+    stdio: 'inherit',
+    env: process.env,
+    cwd: process.cwd(),
+  });
+  execSync('npx prisma migrate deploy', {
+    stdio: 'inherit',
+    env: process.env,
+    cwd: process.cwd(),
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Things you may need to adjust (guesses about code I have not seen)
@@ -212,6 +226,7 @@ function useApp(options: {
 }): () => Ctx {
   let ctx: Ctx;
   beforeAll(async () => {
+    prepareDatabase();
     ctx = await boot();
     if (options.workers) await ctx.startWorkers();
   });
@@ -229,6 +244,9 @@ function useApp(options: {
 /** A brand new app (and broker connection) for every test. */
 function useFreshApp(): () => Ctx {
   let ctx: Ctx;
+  beforeAll(() => {
+    prepareDatabase();
+  });
   beforeEach(async () => {
     ctx = await boot();
   });
