@@ -19,25 +19,6 @@ import type { AuthResponseDto } from './dto/auth-response.dto.ts';
 import type { LoginDto } from './dto/login.dto.ts';
 import type { RegisterDto } from './dto/register.dto.ts';
 
-function parseDurationToSeconds(value: string, fallback: number): number {
-  const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) {
-    const seconds = Number.parseInt(trimmed, 10);
-    return seconds > 0 ? seconds : fallback;
-  }
-  const match = /^(\d+)\s*([smhd])$/i.exec(trimmed);
-  if (!match) return fallback;
-  const amount = Number.parseInt(match[1], 10);
-  const unit = match[2].toLowerCase();
-  const multipliers: Record<string, number> = {
-    s: 1,
-    m: 60,
-    h: 3600,
-    d: 86400,
-  };
-  return amount * (multipliers[unit] ?? fallback);
-}
-
 @Injectable()
 export class AuthService {
   private readonly jwtSecret: string;
@@ -50,9 +31,8 @@ export class AuthService {
     @Inject(PasswordHasher) private readonly passwordHasher: PasswordHasher,
     @Inject(ConfigService) private readonly configService: ConfigService,
   ) {
-    this.jwtSecret = this.configService.get<string>('app.jwt.secret', 'jsdhfkjshdfkjhskdfhjkhkshdf');
+    this.jwtSecret = this.configService.getOrThrow<string>('app.jwt.secret');
     this.jwtExpiresIn = this.configService.get<string>('app.jwt.expiresIn', '1h');
-    this.expiresInSeconds = parseDurationToSeconds(this.jwtExpiresIn, 3600);
   }
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
