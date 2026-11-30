@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { TransactionType, UserRole } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UsersService } from './users.service.ts';
 
@@ -76,29 +76,17 @@ describe('UsersService', () => {
     await expect(service.getById('missing')).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('creditUser increments balance and creates CREDIT transaction', async () => {
-    const tx = {
-      user: {
-        findUnique: vi.fn().mockResolvedValue({ balance: 100000n }),
-        update: vi.fn().mockResolvedValue({ ...userRow, balance: 150000n }),
-      },
-      transaction: {
-        findFirst: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue({ id: 'tx1' }),
-        update: vi.fn().mockResolvedValue({ id: 'tx1', balanceAfter: 150000n }),
-      },
-    };
-    prisma.user.findUnique.mockResolvedValue({ id: 'u1', balance: 100000n });
-    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
+  it('creditUser increments balance atomically and returns updated user', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1' });
+    prisma.user.update.mockResolvedValue({ ...userRow, balance: 150000n });
 
     const result = await service.creditUser('u1', {
       amount: 50000,
       reference: 'ADMIN-001',
-      idempotencyKey: 'IDEMP-001',
       description: 'Recharge',
     });
 
-    expect(tx.user.update).toHaveBeenCalledWith({
+    expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u1' },
       data: { balance: { increment: 50000n } },
       select: {
@@ -110,32 +98,14 @@ describe('UsersService', () => {
         updatedAt: true,
       },
     });
-    expect(tx.transaction.create).toHaveBeenCalledWith({
-      data: {
-        userId: 'u1',
-        paymentRequestId: null,
-        type: TransactionType.CREDIT,
-        amount: 50000n,
-        balanceAfter: 150000n,
-        idempotencyKey: 'IDEMP-001',
-        reference: 'ADMIN-001',
-        description: 'Recharge',
-      },
-    });
+    expect(prisma.transaction.create).not.toHaveBeenCalled();
     expect(result.balance).toBe('150000');
   });
 
   it('creditUser throws NotFoundException for missing user', async () => {
-    const tx = {
-      user: {
-        findUnique: vi.fn().mockResolvedValue(null),
-        update: vi.fn(),
-      },
-      transaction: { create: vi.fn() },
-    };
-    prisma.$transaction.mockImplementation(async (cb: any) => cb(tx));
-    await expect(service.creditUser('missing', { amount: 100, reference: 'R', idempotencyKey: 'IK' })).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    prisma.user.findUnique.mockResolvedValue(null);
+    await expect(
+      service.creditUser('missing', { amount: 100, reference: 'R' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

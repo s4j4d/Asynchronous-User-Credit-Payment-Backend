@@ -47,7 +47,13 @@ export function isUniqueConstraintError(
     Array.isArray(target) &&
     constraint === DB_CONSTRAINT.paymentRequestIdempotency
   ) {
-    return target.includes('idempotency_key');
+    return target.includes('idempotency_key') || target.includes('idempotencyKey');
+  }
+  if (
+    Array.isArray(target) &&
+    constraint === DB_CONSTRAINT.transactionIdempotencyKey
+  ) {
+    return target.includes('idempotency_key') || target.includes('idempotencyKey');
   }
   if (
     Array.isArray(target) &&

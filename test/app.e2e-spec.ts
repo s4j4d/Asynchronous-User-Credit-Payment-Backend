@@ -297,16 +297,15 @@ function fund(
   admin: Actor,
   user: Actor,
   amount: number,
-  idempotencyKey = `fund-${uid()}`,
+  reference = `FUND-${uid()}`,
 ) {
   return request(ctx.http())
     .post(`/api/users/${user.id}/credit`)
     .set(auth(admin))
     .send({
       amount,
-      reference: `FUND-${idempotencyKey}`,
+      reference,
       description: 'e2e funding',
-      idempotencyKey,
     });
 }
 
@@ -315,9 +314,9 @@ async function fundOk(
   admin: Actor,
   user: Actor,
   amount: number,
-  idempotencyKey?: string,
+  reference?: string,
 ) {
-  const res = await fund(ctx, admin, user, amount, idempotencyKey);
+  const res = await fund(ctx, admin, user, amount, reference);
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return res;
 }
@@ -513,67 +512,49 @@ describe('API basics', () => {
 describe('PDF 1: credit balance management', () => {
   const getCtx = useApp({ workers: false });
 
-  it('an admin credit raises the balance and writes a CREDIT ledger row', async () => {
+  it('an admin credit raises the user balance atomically', async () => {
     const ctx = getCtx();
     const { admin, alice } = await world(ctx);
 
-    const res = await fund(ctx, admin, alice, 50_000, 'credit-1');
+    const res = await fund(ctx, admin, alice, 50_000, 'FUND-credit-1');
     expect(res.status).toBe(201);
     expect(res.body.balance).toBe('50000');
 
-    const rows = await ctx.prisma.transaction.findMany({
-      where: { userId: alice.id },
-    });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      type: TransactionType.CREDIT,
-      amount: 50_000n,
-      balanceAfter: 50_000n,
-      idempotencyKey: 'credit-1',
-    });
-    expect(rows[0].createdAt).toBeInstanceOf(Date);
+    expect(await balanceOf(ctx, alice.id)).toBe(50_000n);
   });
 
-  it('replaying the same idempotency key credits only once', async () => {
+  it('credits are simple balance increments (no payment-request transaction row)', async () => {
     const ctx = getCtx();
     const { admin, alice } = await world(ctx);
 
-    await fundOk(ctx, admin, alice, 50_000, 'credit-replay');
-    const replay = await fund(ctx, admin, alice, 50_000, 'credit-replay');
-    expect(replay.status).toBeLessThan(300);
-    expect(replay.body.balance).toBe('50000');
+    await fundOk(ctx, admin, alice, 50_000, 'FUND-credit-a');
+    await fundOk(ctx, admin, alice, 20_000, 'FUND-credit-b');
 
-    expect(await balanceOf(ctx, alice.id)).toBe(50_000n);
+    expect(await balanceOf(ctx, alice.id)).toBe(70_000n);
+    // PDF section 5 defines transaction records for successful payment debits
+    // (with payment request id). Admin credits are not payment debits.
     expect(
       await ctx.prisma.transaction.count({ where: { userId: alice.id } }),
-    ).toBe(1);
+    ).toBe(0);
   });
 
-  it('the same key with a different amount is a 409 and changes nothing', async () => {
-    const ctx = getCtx();
-    const { admin, alice } = await world(ctx);
-
-    await fundOk(ctx, admin, alice, 50_000, 'credit-conflict');
-    const conflict = await fund(ctx, admin, alice, 70_000, 'credit-conflict');
-    expect(conflict.status).toBe(409);
-    expect(await balanceOf(ctx, alice.id)).toBe(50_000n);
-  });
-
-  it('ten concurrent credits with one key apply exactly once', async () => {
+  it('concurrent credits all apply as atomic increments', async () => {
     const ctx = getCtx();
     const { admin, alice } = await world(ctx);
 
     const responses = await Promise.all(
-      Array.from({ length: 10 }, () => fund(ctx, admin, alice, 5_000, 'credit-race')),
+      Array.from({ length: 10 }, (_, index) =>
+        fund(ctx, admin, alice, 5_000, `FUND-credit-race-${index}`),
+      ),
     );
     for (const res of responses) {
-      expect(res.status, JSON.stringify(res.body)).toBeLessThan(500);
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
     }
-    expect(await balanceOf(ctx, alice.id)).toBe(5_000n);
+    expect(await balanceOf(ctx, alice.id)).toBe(50_000n);
+    // PDF section 5: transaction records are for successful payment debits.
     expect(
       await ctx.prisma.transaction.count({ where: { userId: alice.id } }),
-    ).toBe(1);
-    await expectReconciled(ctx);
+    ).toBe(0);
   });
 
   it.each([0, -5, 10.5, 'abc'])('rejects an invalid amount (%s) with 400', async (amount) => {
@@ -582,18 +563,7 @@ describe('PDF 1: credit balance management', () => {
     const res = await request(ctx.http())
       .post(`/api/users/${alice.id}/credit`)
       .set(auth(admin))
-      .send({ amount, reference: 'BAD', idempotencyKey: `bad-${uid()}` });
-    expect(res.status).toBe(400);
-    expect(await balanceOf(ctx, alice.id)).toBe(0n);
-  });
-
-  it('requires an idempotency key', async () => {
-    const ctx = getCtx();
-    const { admin, alice } = await world(ctx);
-    const res = await request(ctx.http())
-      .post(`/api/users/${alice.id}/credit`)
-      .set(auth(admin))
-      .send({ amount: 1_000, reference: 'NO-KEY' });
+      .send({ amount, reference: 'BAD' });
     expect(res.status).toBe(400);
     expect(await balanceOf(ctx, alice.id)).toBe(0n);
   });
@@ -607,7 +577,7 @@ describe('PDF 1: credit balance management', () => {
     const missing = await request(ctx.http())
       .post('/api/users/00000000-0000-4000-8000-0000000000aa/credit')
       .set(auth(admin))
-      .send({ amount: 1_000, reference: 'X', idempotencyKey: `x-${uid()}` });
+      .send({ amount: 1_000, reference: 'X' });
     expect(missing.status).toBe(404);
   });
 });

@@ -78,15 +78,15 @@ export class PaymentsWorkerService {
   }
 
   async handleMessage(msg: ConsumeMessage): Promise<void> {
-    const envelope = parseMessage(msg);
+    const parsedPayload = parseMessage(msg);
     const paymentRequestId =
-      envelope?.payload?.id ?? envelope?.aggregateId ?? null;
+      parsedPayload?.payload?.id ?? parsedPayload?.aggregateId ?? null;
     if (!paymentRequestId) {
       throw new Error('Message has no payment request id');
     }
 
     const claimed = await retryTransient(
-      () => claimPayment(this.prisma, paymentRequestId, envelope),
+      () => claimPayment(this.prisma, paymentRequestId, parsedPayload),
       this.logger,
     );
 
