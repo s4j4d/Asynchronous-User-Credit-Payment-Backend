@@ -80,8 +80,16 @@ async function settleInTransaction(
     return { kind: 'succeeded' };
   }
 
-  const simulation = config.get<boolean>('ENABLE_FAILURE_SIMULATION', false)
-    ? getFailureSimulation(config, payment.reference, payment.description, payment.amount)
+  const simulationEnabled =
+    config.get<boolean>('ENABLE_FAILURE_SIMULATION', false) ||
+    process.env.ENABLE_FAILURE_SIMULATION === 'true';
+  const simulation = simulationEnabled
+    ? getFailureSimulation(
+        config,
+        payment.reference,
+        payment.description,
+        payment.amount,
+      )
     : null;
   if (simulation?.kind === 'fail') {
     return failAttempt(tx, config, ref, simulation);
